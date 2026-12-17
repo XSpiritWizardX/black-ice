@@ -1,0 +1,22 @@
+const {chromium}=require('playwright')
+;(async()=>{
+const b=await chromium.launch()
+try {
+ const p=await b.newPage({viewport:{width:720,height:760}})
+ p.on('pageerror',e=>console.error(e))
+ await p.goto(process.argv[2]||'http://127.0.0.1:10000')
+ await p.waitForFunction(()=>[...art.values()].every(img=>img.naturalWidth),null,{timeout:8000})
+ await p.waitForSelector('#scores')
+ await p.click('#shop')
+ await p.getByRole('button',{name:'Change page'}).click()
+ await p.keyboard.press('Escape')
+ await p.click('#solo')
+ await p.waitForTimeout(600)
+ await p.waitForFunction(()=>run.t>0)
+ await p.keyboard.press('p')
+ await p.waitForFunction(()=>run.paused)
+ await p.mouse.click(360,500)
+ await p.waitForSelector('#home',{timeout:2000})
+ console.log('Desktop browser passed')
+} finally {await b.close()}
+})()

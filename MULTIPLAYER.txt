@@ -1,0 +1,47 @@
+BLACK ICE   /   MULTIPLAYER
+
+Use Java 21 or later. Run these commands from final_project on each computer.
+
+    javac Main.java Arena.java
+    java Main
+
+Each player uses a separate game window. Choose your player in Leaderboard,
+then select Multiplayer. Use a trusted private network. Match traffic is
+unencrypted and anyone who can reach the open lobby can join.
+
+HOST
+Choose Host match and a format. Share your reachable IP address with the
+other players. The lobby shows one local IPv4 address and uses TCP 38625.
+Press Enter or click Start when everyone is present. Leaving ends the match.
+
+JOIN
+Choose Join match and enter the host address. For a second game on the same
+machine, use localhost. For separate machines, the host must be reachable on
+TCP 38625. A WSL virtual address may only be reachable from the host PC.
+If that happens, host on a computer running Java directly on the LAN.
+Use separate game folders if several local windows need independent saves.
+
+CONTROLS
+Move with WASD or arrows. Aim with the mouse and hold the left button to fire.
+The gold ring marks you. Eliminated players can spectate. Escape leaves the
+match, including from the results screen. Matches keep running during focus loss.
+
+CO-OP
+Two to eight players face endless waves. Blue shots hit monsters only.
+Expect bigger groups, faster enemies and more health as waves advance.
+The Mountain Devourer joins every fifth wave. A team wipe ends the run.
+Survive to revive connected teammates at 4 HP during the three-second break.
+
+Move over a mint pickup to help every living teammate. HEAL restores up
+to 3 HP each, SHIELD protects for 4 seconds, RAPID speeds up shooting
+for 8 seconds and DOUBLE doubles shot damage for 8 seconds. Pickups appear
+each wave and refresh every 10 seconds. LAN players need the same version.
+
+VERSUS
+Choose 1v1, 2v2, 3v3 or 4v4. Players fill blue and red slots alternately.
+The lobby shows the two teams. All slots must fill before the host can start.
+Friendly fire is off. Eliminate the opponents or have more total health at
+timeout. Equal health is a draw. A disconnected player is eliminated.
+
+Everyone starts with eight health and the same weapon in the arena.
+Coins, upgrades, ad rewards and distance records belong to solo runs.

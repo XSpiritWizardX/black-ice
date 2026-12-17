@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Black Ice | A Corrupted Christmas</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0e1426;color:white;font:bold 16px monospace;display:grid;place-items:center;min-height:100dvh;text-align:center}
+main{width:min(100vw,94.74dvh,720px);position:relative;aspect-ratio:720/760}
+#title{width:100%;cursor:default}
+#home,#panel,#lobby{position:absolute;inset:0}
+#menu #notice{bottom:5%}
+canvas{image-rendering:pixelated}
+#menu .hit{position:absolute;min-height:0;padding:0;background:transparent;color:transparent;font-size:0}
+.hit:hover,.hit:focus-visible{outline:2px solid white}
+.dialog{position:absolute;inset:6% 7%;background:#0e1426f7;overflow:auto;padding:4% 7%;border:2px solid #ffd363;border-radius:8px}
+#notice{position:absolute;bottom:0;width:100%;margin:0;background:#0e1426;pointer-events:none}
+#notice:empty{display:none}
+
+#sound{margin-top:10px}
+input,select,button{font:inherit;border:1px solid #38516a;border-radius:8px;background:#101e33;color:white;padding:13px;width:100%}
+label{display:block;text-align:left;color:#b3cadc;margin:12px 0}
+input,select{margin-top:6px}
+button{cursor:pointer;font-weight:800;background:#83f5db;color:#081326;border:none}
+button:hover{filter:brightness(1.15)}button:disabled{opacity:.5}
+hr{border:1px solid #25384c;margin:24px 0}
+p{color:#afc6dd;line-height:1.6}
+#notice,h2{color:#ffdb81}
+
+canvas{display:block;width:min(100vw,94.74dvh,720px);cursor:crosshair;touch-action:none}
+[hidden]{display:none!important}
+#controls,.phone{display:none}
+#stage:has(canvas[hidden]){display:none}
+@media (any-pointer:coarse){
+  .desktop{display:none}
+  .phone{display:block}
+  main{max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right))}
+  .dialog{position:fixed;inset:4%;z-index:2}
+  #notice{z-index:3;position:fixed;left:0}
+  hr{margin:14px 0}
+  p{margin:10px 0}
+  button{min-height:44px;touch-action:manipulation}
+  #stage{
+    position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    display:grid;grid-template-columns:100%;place-items:center;align-content:center;gap:8px;
+    --pad:min(31vw,19dvh,150px);
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+  }
+  body:has(#ice:not([hidden])){overflow:hidden;overscroll-behavior:none}
+  #ice{width:min(100%,720px,calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--pad) - 46px)*.947));cursor:default}
+  #controls{display:flex;width:min(100%,630px);padding:0 2%;align-items:center;justify-content:space-between}
+  #actions{display:grid;gap:6px;width:clamp(80px,24vw,130px)}
+  #actions button{font-size:14px;padding:8px 3px}
+  #quit{background:#283851;color:white}
+  .pad{display:grid;justify-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.12em;color:#85f7db}
+  .pad:last-child{color:#ffda82}
+  .stick{
+    width:var(--pad);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
+    border:2px solid currentColor;background:radial-gradient(#23415c,#101d31);touch-action:none
+  }
+  .stick i{width:42%;aspect-ratio:1;border-radius:50%;background:currentColor;box-shadow:0 0 18px #0006;pointer-events:none}
+}
+@media (any-pointer:coarse) and (orientation:landscape){
+  #stage{--pad:min(19vw,37dvh,155px)}
+  canvas{width:min(720px,calc(100% - 2 * var(--pad) - 16px),calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))*.947))}
+  #controls{display:contents}
+  .pad,#actions{position:absolute}
+  .pad{bottom:9%;left:4px}
+  .pad:last-child{right:4px;left:auto}
+  #actions{top:6%;left:0;right:0;width:auto;display:flex;justify-content:space-between;padding:0 4px}
+  #actions button{width:var(--pad)}
+  #actions{pointer-events:none}
+  #actions button{pointer-events:auto}
+}
+</style>
+<main id="menu">
+<canvas id="title" width="720" height="760" aria-label="BLACK ICE | A Corrupted Christmas"></canvas>
+<section id="home">
+<button id="scores">Leaderboard</button>
+<button id="multi">Multiplayer</button>
+<button id="solo">Solo descent</button>
+<button id="shop">Upgrade shop</button>
+<button id="reward">Watch simulated ad</button>
+</section>
+<section id="panel" hidden></section>
+<section id="options" class="dialog" hidden>
+<label>Player name<input id="nick" maxlength="16" placeholder="Player"></label>
+<section id="profiles" hidden></section>
+<section id="online" hidden>
+<label>Match format<select id="mode"><option>Co-op / 2-8 players</option><option>1 vs 1</option><option>2 vs 2</option><option>3 vs 3</option><option>4 vs 4</option></select></label>
+<button id="create">Create room</button>
+<hr>
+<label>Room code<input id="code" maxlength="8" placeholder="Enter a friend's code"></label>
+<button id="join">Join room</button>
+</section>
+<button id="sound">Sound on</button>
+<button id="close">Back</button>
+</section>
+<section id="lobby" hidden>
+<button id="copy">Copy invite link</button>
+
+<button id="start">Start match</button>
+<button id="leave">Leave room</button>
+</section>
+<p id="notice" role="status"></p>
+</main>
+<div id="stage">
+<canvas id="ice" width="720" height="760" hidden></canvas>
+<div id="controls">
+  <div class="pad"><div id="move" class="stick"><i></i></div>MOVE</div>
+  <div id="actions"><button id="quit">Leave</button><button id="pause">Pause</button></div>
+  <div class="pad"><div id="aim" class="stick"><i></i></div>AIM + FIRE</div>
+</div>
+</div>
+<script src="/game.js"></script>
+<script src="/solo.js"></script>
+</html>

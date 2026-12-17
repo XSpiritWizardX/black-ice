@@ -1,0 +1,473 @@
+let soloActive=false, run, profile, lastTime, debt, muted=false
+const panel=$('panel'), tracks=new Audio()
+tracks.loop=true
+tracks.volume=.36
+let song=''
+function music(name) {
+  if(song!==name) {
+    tracks.src='/audio/music/'+name+'.wav'
+    song=name
+  }
+  if(!muted && tracks.paused) tracks.play().catch(()=>{})
+}
+function sound(name) {
+  if(!muted) new Audio('/audio/sfx/'+name+'.wav').play().catch(()=>{})
+}
+document.addEventListener('pointerdown',()=>music(song||'midnight_on_the_mountain'),{once:true})
+$('sound').onclick=()=>{
+  muted=!muted
+  $('sound').textContent=muted?'Sound off':'Sound on'
+  if(muted) tracks.pause()
+  else music(song)
+}
+const upgrades=[
+  ['Ski speed','+12% turning speed',5],['Deep freeze','-6% monster speed',8],
+  ['Heavy snow','+1 snowball damage',12],['Rapid fire','-1 frame between shots',7],
+  ['Coin magnet','+16 px pickup range',4],['Extra health','+1 starting and maximum life',100],
+  ['Triple shot','',12],['Ice darts','+2 projectile speed',5],
+  ['Snow bombs','+20 px splash radius',10],['Frost armor','+0.5s protection after hits',6]
+]
+let shopPage=-1, adStart=0, preview
+const bounds={scores:[70,48,330,39],multi:[70,530,580,43],solo:[70,581,280,46],
+  shop:[370,581,280,46],reward:[70,636,580,48]}
+for(const [id,rect] of Object.entries(bounds)) place($(id),rect)
+const profiles=new Map()
+try {
+  for(const p of JSON.parse(localStorage.getItem('ice.profiles')||'[]')) profiles.set(p.name,p)
+  $('nick').value=localStorage.getItem('ice.name')||''
+} catch {}
+function selectPlayer(){
+  const name=$('nick').value.trim()||'Player'
+  if(!/^[A-Za-z0-9 _-]{1,16}$/.test(name)){
+    $('notice').textContent='Use letters, numbers, spaces, underscores or dashes.'
+    return false
+  }
+  profile=profiles.get(name)||{name,best:0,coins:0,levels:Array(10).fill(0)}
+  $('reward').disabled=!!profile.bonus
+  return true
+}
+function save(){
+  profiles.set(profile.name,profile)
+  try {
+    localStorage.setItem('ice.profiles',JSON.stringify([...profiles.values()]))
+    localStorage.setItem('ice.name',profile.name)
+  } catch { $('notice').textContent='Browser storage unavailable. Saves last this session.' }
+}
+
+function back(){
+  adStart=0
+  shopPage=-1
+  panel.hidden=$('options').hidden=$('lobby').hidden=true
+  $('home').hidden=false
+  $('notice').textContent=''
+  if(!selectPlayer()) $('nick').value=profile.name
+  drawTitle()
+}
+function options(online){
+  $('home').hidden=true
+  $('options').hidden=false
+  $('online').hidden=!online
+  $('profiles').hidden=online
+  $('profiles').replaceChildren()
+  if(online) return
+  const title=document.createElement('h2')
+  title.textContent='Leaderboard by best distance'
+  $('profiles').append(title)
+  for(const p of [...profiles.values()].sort((a,b)=>b.best-a.best)){
+    const b=document.createElement('button')
+    b.textContent=p.name+'    '+p.best+' m    '+p.coins+' coins'
+    b.onclick=()=>{ $('nick').value=p.name;selectPlayer();save();back() }
+    $('profiles').append(b)
+  }
+}
+$('close').onclick=()=>{if(selectPlayer()){save();back()}}
+$('multi').onclick=()=>options(true)
+$('scores').onclick=()=>options(false)
+function panelButton(rect,text,action,disabled=false){
+  const b=document.createElement('button')
+  place(b,rect)
+  b.textContent=text
+  b.onclick=action
+  b.disabled=disabled
+  panel.append(b)
+  return b
+}
+function openShop(page){
+  shopPage=page
+  $('home').hidden=true
+  panel.hidden=false
+  panel.replaceChildren()
+  for(let i=page*5;i<page*5+5;i++){
+    const rank=profile.levels[i],price=upgrades[i][2]*2**rank
+    panelButton([484,166+i%5*88,156,54],upgrades[i][0],()=>{
+      profile.coins-=price
+      profile.levels[i]++
+      save()
+      sound('checkpoint')
+      openShop(page)
+    },rank>=5||price>profile.coins)
+  }
+  panelButton([65,634,270,50],'Back',back)
+  panelButton([385,634,270,50],'Change page',()=>openShop(1-page))
+  drawTitle()
+}
+$('shop').onclick=()=>openShop(0)
+$('reward').onclick=()=>{
+  if(profile.bonus) return
+  adStart=performance.now()
+  $('home').hidden=true
+  panel.hidden=false
+  panel.replaceChildren()
+  panelButton([220,634,280,50],'Cancel without reward',back)
+  function advance(){
+    if(!adStart) return
+    if(performance.now()-adStart>=30000){
+      profile.bonus=true
+      save()
+      sound('checkpoint')
+      return back()
+    }
+    drawTitle()
+    requestAnimationFrame(advance)
+  }
+  advance()
+}
+function drawTitle(){
+  if(!preview||token) return
+  withTitle(()=>{
+    scene(preview)
+    box(0,0,720,760,'#060b1dd6')
+    lights(24); lights(718)
+    const main=shopPage<0&&!adStart
+    label('COINS  '+profile.coins,main?525:360,74,21,GOLD)
+    if(adStart){
+      const progress=Math.min(1,(performance.now()-adStart)/30000)
+      label('SIMULATED AD',360,144,23,MINT)
+      picture('skier',360+95*Math.sin(progress*30),254,120)
+      label('DOUBLE DAMAGE',360,384,45,GOLD)
+      label('Finish to unlock for your next run',360,426,18)
+      box(100,483,520,16,INK)
+      box(100,483,520*progress,16,MINT)
+      label(Math.ceil(30*(1-progress))+' seconds left',360,551,22)
+      drawButton([220,634,280,50],'Cancel without reward',RED,WHITE)
+    } else if(shopPage>=0){
+      label('SOLO UPGRADES   '+(shopPage+1)+'/2',360,129,31)
+      upgrades.forEach(([name,effect,cost],i)=>{
+        if(Math.floor(i/5)!==shopPage) return
+        const y=166+(i%5)*88,rank=profile.levels[i],price=cost*2**rank
+        box(60,y-10,600,74,INK,7)
+        label(name+'   '+rank+'/5',257,y+18,21)
+        if(i===6) effect='Three-way volley every '+(rank>=4?'shot':(5-rank)+' shots')
+        label(effect,257,y+46,16,MINT)
+        drawButton([484,y,156,54],rank===5?'MAX':price+' coins',rank===5?MINT:profile.coins>=price?GOLD:'#808080')
+      })
+      drawButton([65,634,270,50],'BACK  /  ESC',MINT)
+      drawButton([385,634,270,50],shopPage?'< CORE UPGRADES':'HEALTH + WEAPONS >',GOLD)
+    } else {
+      drawButton(bounds.scores,'Leaderboard / '+profile.name,MINT)
+      picture('mountain_devourer',360,178,180)
+      picture('demon-deer',210,213,98)
+      picture(enemies[2],510,213,108)
+      label('BLACK ICE',364,329,81,RED)
+      label('BLACK ICE',360,324,81)
+      label('A   C O R R U P T E D   C H R I S T M A S',360,359,17,GOLD)
+      label(touchUI?'Drag the left stick to carve':'A / D or arrows to carve    P to pause',360,407,17)
+      label(touchUI?'Aim with the right stick or touch a target':'Aim with the mouse and hold to throw',360,436,17)
+      label('Collect gold coins to buy upgrades',360,475,18,GOLD)
+      label('Dodge red markers. Ramps boost you. Gifts heal.',360,506,16,MINT)
+      drawButton(bounds.multi,'MULTIPLAYER   /   HOST OR JOIN',WHITE)
+      drawButton(bounds.solo,touchUI?'SOLO':'SPACE  /  SOLO',RED,WHITE)
+      drawButton(bounds.shop,'UPGRADE SHOP',GOLD)
+      drawButton(bounds.reward,profile.bonus?'READY  /  2x damage next run':'Watch simulated ad (30s)  /  2x damage next run',MINT)
+    }
+  })
+}
+const enemies=['demon-deer','yeti-handdrawn','Forsaken Snowman Pixel Sprite-4',
+  'Creeping Pixel Horror Crawler-5','Red-Eyed Pixel Shadow Monster-3','Frostbound Wendigo Sprite-2',
+  'Pixel Art Horned Yeti Sprite-1','Pixel Ice Golem with Purple Crystals-6','mountain_devourer']
+const hazards=['snow_pine','cursed_tree','corrupted_boulder','dead_tree','crimson_crystals',
+  'bloody_stump','bloodstained_rocks','bloody_log'].map(n=>'assets/'+n)
+const art=new Map()
+function picture(name,px,py,w,h=w){
+  const img=art.get(name)
+  if(img?.naturalWidth) g.drawImage(img,Math.trunc(px)-Math.floor(w/2),Math.trunc(py)-Math.floor(h/2),w,h)
+}
+const rand=n=>Math.floor(Math.random()*n)
+function row(y,n){
+  for(let block=-3;block<=3;block++){
+    const lane=rand(5)
+    for(let i=0;i<5;i++){
+      const kind=(i+5-lane)%5
+      const name=kind===0?(n%6===0?'gift':n%2===0?'ramp':null):
+        kind===1?(rand(10)===0?'coin':null):kind===3?null:rand(8)===0?'Corrupted Snow-Capped Deadwood Sprite':hazards[rand(hazards.length)]
+      if(name) run.course.push({name,x:block*720+50+i*144+rand(45),y})
+    }
+  }
+}
+function spawn(type){
+  const edge=rand(4),boss=type===8
+  run.foes.push({type,boss,x:boss?360:edge<2?edge*800-40:70+rand(580),
+    y:boss?0:edge<2?110+rand(470):edge===2?-40:800,
+    hp:boss?12:type>=6?3:type===0||type===3?1:2,age:0,hit:0})
+  if(boss){run.warning=105;sound('boss_appearance')}
+  if(type===5) sound('wendigo_screech')
+}
+let frameId
+function startSolo(){
+  cancelAnimationFrame(frameId)
+  if(!selectPlayer()) return
+  run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
+    boost:0,shield:0,cool:0,volleys:0,course:[],foes:[],shots:[],double:profile.bonus}
+  profile.bonus=false
+  save()
+  row(555,1); row(755,2); spawn(0)
+  clearControls()
+  originX=360
+  originY=305
+  $('pause').hidden=false
+  soloActive=true
+  $('menu').hidden=true
+  ice.hidden=false
+  keys.clear()
+  fire=false
+  debt=0
+  lastTime=performance.now()
+  music('carol_of_the_frozen_shadows')
+  frameId=requestAnimationFrame(frame)
+}
+$('solo').onclick=startSolo
+function exitSolo(){
+  save()
+  clearControls()
+  preview=run
+  soloActive=false
+  keys.clear()
+  fire=false
+  ice.hidden=true
+  $('menu').hidden=false
+  music('midnight_on_the_mountain')
+  back()
+}
+function soloKey(e){
+  if(e.repeat) return
+  const key=e.key.toLowerCase()
+  if(key==='m'&&(run.paused||!run.lives)) return exitSolo()
+  if((key==='enter'||key===' ')&&!run.lives) return startSolo()
+  if((key==='p'||key==='escape')&&run.lives){
+    clearControls()
+    run.paused=!run.paused
+    if(run.paused){ tracks.pause(); save() }
+    else music(song)
+  }
+  keys.add(key)
+}
+window.addEventListener('blur',()=>{
+  if(soloActive && run.lives){run.paused=true;tracks.pause();save()}
+})
+window.addEventListener('pagehide',()=>{if(soloActive) save()})
+function hurt(effect){
+  if(run.shield||run.boost) return
+  burst(360,305,RED)
+  run.shield=85+30*profile.levels[9]
+  if(--run.lives===0){
+    save()
+    music('no_escape_from_the_mountain')
+    sound('game_over')
+  } else sound(effect)
+}
+const distance=(a,b={x:360,y:305})=>Math.hypot(a.x-b.x,a.y-b.y)
+function stepSolo(){
+  const r=run,L=profile.levels,level=Math.min(8,Math.floor(r.scroll/3000))
+  const speed=4+Math.floor(level/3)+(r.boost?4:0)
+  r.t++
+  r.scroll+=speed
+  profile.best=Math.max(profile.best,Math.floor(r.scroll/10))
+  for(const prop of ['shield','boost','cool','warning']) if(r[prop]) r[prop]--
+  r.drift=.68*r.drift+2.1*(1+.12*L[0])*(down('d','arrowright')-down('a','arrowleft'))
+  r.camera+=r.drift
+  for(const p of r.trail) p.y-=speed
+  r.trail=r.trail.filter(p=>p.y>=40)
+  for(const p of r.flakes){p.x+=p.vx;p.y+=p.vy;p.vy+=.16}
+  r.flakes=r.flakes.filter(p=>++p.age<=17)
+  for(const list of [r.course,r.foes,r.shots,r.flakes,r.trail]) for(const item of list) item.x-=r.drift
+  r.trail.push({x:360,y:289})
+  if(r.scroll>=r.next){ row(800,r.next/200+2); r.next+=200 }
+  for(const item of r.course){
+    item.y-=speed
+    if(item.name==='coin'){
+      if(distance(item)>=36+16*L[4]) continue
+      profile.coins++
+      save()
+      sound('pickup')
+    } else {
+      if(Math.abs(item.x-360)>=28||Math.abs(item.y-305)>=24) continue
+      if(item.name==='gift'){
+        r.lives=Math.min(3+L[5],r.lives+1)
+        r.shield=110
+        sound('pickup')
+      } else if(item.name==='ramp'){r.boost=95;sound('speed_boost')}
+      else hurt('crash')
+    }
+    burst(item.x,item.y,item.name==='coin'?GOLD:WHITE)
+    item.y=-100
+    if(!r.lives) return
+  }
+  r.course=r.course.filter(o=>o.y>0)
+  if(r.scroll>=r.boss){spawn(8);r.boss+=5000}
+  r.foes=r.foes.filter(f=>f.boss||Math.abs(f.x-360)<720)
+  if(!r.foes.length||(!(r.t%(65-level*4))&&r.foes.length<5+level)) spawn(rand(Math.min(8,4+level)))
+  if(fire&&!r.cool){
+    const spread=L[6]&&r.volleys%(6-L[6])===0?1:0
+    r.volleys++
+    for(let j=-spread;j<=spread;j++){
+      const angle=Math.atan2(y-305,x-360)+j*.24,v=14+2*L[7]
+      r.shots.push({x:360,y:305,vx:v*Math.cos(angle),vy:v*Math.sin(angle),age:0})
+    }
+    r.cool=r.boost?5-Math.floor(L[3]/2):11-L[3]
+  }
+  for(const b of r.shots){
+    b.x+=b.vx; b.y+=b.vy
+    const hit=r.foes.find(f=>f.hp>0&&f.y>48&&f.y<760&&f.x>0&&f.x<720&&distance(f,b)<(f.boss?46:26))
+    if(!hit) continue
+    b.age=100
+    const damage=(1+L[2])*(r.double?2:1)
+    for(const f of r.foes){
+      if(f.hp<=0||(f!==hit&&distance(hit,f)>=20*L[8])) continue
+      f.hit=6
+      f.hp-=f===hit?damage:Math.max(1,Math.floor(damage/2))
+      if(f.hp<=0){r.kills++;sound(f.boss?'checkpoint':'ice_crack')}
+    }
+    burst(hit.x,hit.y,hit.hp<=0?RED:WHITE)
+  }
+  r.shots=r.shots.filter(b=>++b.age<=65)
+  for(const f of r.foes){
+    if(f.hp<=0) continue
+    const phase=++f.age%115,slow=1-.06*L[1],d=Math.max(1,distance(f))
+    if(f.boss&&Math.abs(f.x-360)>360) f.x+=Math.sign(360-f.x)*6
+    if(f.hit) f.hit--
+    else if(phase<78){
+      const v=((f.boss?1.35:2.05)+level*.14)*slow/d
+      f.x+=(360-f.x)*v; f.y+=(305-f.y)*v
+    } else if(phase===78){
+      f.vx=(360-f.x)*8*slow/d; f.vy=(305-f.y)*8*slow/d
+    } else if(phase>=98){f.x+=f.vx;f.y+=f.vy}
+    if(distance(f)<(f.boss?45:27)){
+      hurt('player_hit')
+      if(!r.lives) return
+      if(r.boost&&!f.boss){f.hp=0;r.kills++}
+      f.y+=f.y<305?-130:130
+      f.age=0
+    }
+  }
+  r.foes=r.foes.filter(f=>f.hp>0)
+  music(r.foes.some(f=>f.boss)?'the_devourer_awakens':r.scroll>=5000?'corrupted_christmas':'carol_of_the_frozen_shadows')
+}
+
+const scenery=['blood_trail','antler_skull','skeletal_remains','cracked_bloody_ice',
+  'blood_pool','broken_snowman','cursed_banner','cursed_signpost','bloodstained_fence',
+  'bloody_flag','snow_rocks','ski_tracks'].map(n=>'assets/'+n)
+const mod=(v,n)=>(v%n+n)%n
+function burst(x,y,color){
+  for(let i=0;i<14;i++) run.flakes.push({x,y,color,vx:Math.random()*8-4,vy:Math.random()*8-4,age:0})
+}
+function scene(r){
+  g.imageSmoothingEnabled=false
+  gradient(0,760,'#35373f','#b8b9bd')
+  for(let i=0;i<240;i++){
+    const x=mod(i*317-Math.round(r.camera),820)-50,y=mod(i*113-r.scroll,860)-50
+    if(i<12) picture(scenery[i*7%12],x,y,42)
+    else {
+      const color=i%3?'#ffffff55':'#14141832'
+      box(x,y,3+i%14,2,color)
+      if(i%7===0) box(x+6,y-3,19,3,color)
+    }
+  }
+  for(const p of r.trail) for(const dx of [-9,9]) box(Math.trunc(p.x)+dx,p.y,3,10,'#f5f5f59b')
+  for(const o of r.course){
+    const x=Math.trunc(o.x),y=o.y
+    if(x<-40||x>760) continue
+    if(o.name==='coin'){
+      oval(x,y,14,14,INK);oval(x,y,12,12,GOLD)
+      oval(x,y,9,9,'#b8680e',1);box(x-2,y-6,4,12,'#b8680e')
+    } else if(o.name==='gift'){
+      box(x-19,y-17,38,36,INK);box(x-16,y-14,32,30,RED)
+      box(x-3,y-14,6,30,GOLD);box(x-16,y-5,32,6,GOLD)
+      for(const dx of [-6,6]) oval(x+dx,y-19,6,5,GOLD,1)
+    } else {
+      const ramp=o.name==='ramp'
+      oval(x,y+20,26,5.5,ramp?MINT:RED)
+      picture(o.name,x,y,ramp?46:64)
+    }
+  }
+  for(const f of r.foes){
+    const x=Math.trunc(f.x),y=Math.trunc(f.y),size=f.boss?106:64
+    if(f.age%115>=78&&f.age%115<98){
+      g.beginPath();g.moveTo(x,y);g.lineTo(x+17*f.vx,y+17*f.vy)
+      g.strokeStyle=RED;g.lineWidth=3;g.stroke()
+      label('!',x,y-size/2,24,RED)
+    }
+    oval(x,y+24,24,5.5,'#2e102e4b')
+    picture(enemies[f.type],x+f.hit%2*4,y+Math.trunc(3*Math.sin(f.age*.3)),size)
+    if(f.hp>1||f.boss) for(let i=0;i<f.hp;i++) box(x-f.hp*3+i*6,y+size/2,5,5,RED)
+  }
+  if(r.shield||r.boost) oval(360,305,31,31,r.boost?MINT:GOLD,3)
+  g.save();g.translate(360,305);g.rotate(r.drift*.034)
+  picture('skier',0,0,32,46)
+  g.restore()
+  for(const b of r.shots){oval(b.x,b.y,8,8,INK);oval(b.x,b.y,6,6,WHITE)}
+  for(const p of r.flakes) box(Math.trunc(p.x),Math.trunc(p.y),5,5,p.color)
+  for(let i=0;i<95;i++) box((i*173+Math.floor(r.t/3))%720,mod(i*121-r.t*(2+i%4),760),2+i%3,2+i%3,WHITE)
+  if(r.lives===1) gradient(610,760,'#aa002000','#aa002096')
+}
+const menuRect=[220,475,280,48]
+function renderSolo(){
+  const r=run,meters=Math.floor(r.scroll/10)
+  scene(r)
+  box(0,0,720,53,INK)
+  label('LIFE '+r.lives+'/'+(3+profile.levels[5]),78,34,19,r.lives===1?'pink':GOLD)
+  label(meters+' m',252,34,21)
+  label('KILLS '+r.kills,423,34,18,MINT)
+  label('BEST '+profile.best+' m',612,34,17)
+  box(12,60,158,32,INK,5)
+  label('COINS '+profile.coins,91,82,16,GOLD)
+  if(r.double){box(550,60,158,32,INK,5);label('2x DAMAGE',629,82,16,MINT)}
+  if(r.warning||r.boost||r.shield){
+    box(177,704,366,38,INK)
+    label(r.warning?'THE DEVOURER HAS AWOKEN':r.boost?'RAPID FIRE  /  INVINCIBLE':'SHIELDED',360,730,19,r.warning?'pink':MINT)
+  }
+  const action=!r.lives?'Retry':r.paused?'Resume':'Pause'
+  if($('pause').textContent!==action) $('pause').textContent=action
+  if(!r.lives||r.paused){
+    box(0,210,720,340,'#080c1dde')
+    lights(216)
+    label(r.lives?'PAUSED':'SILENT NIGHT',360,327,50)
+    label(meters+' m    /    '+r.kills+' kills',360,382,22,GOLD)
+    drawButton(menuRect,touchUI?'MAIN MENU':'M  /  MAIN MENU',GOLD)
+    label(touchUI?'Tap '+action:r.lives?'P to resume':'SPACE to retry',360,449,22,MINT)
+  }
+}
+function frame(now){
+  if(!soloActive) return
+  debt+=Math.min(100,now-lastTime)
+  lastTime=now
+  while(debt>=1000/60){
+    if(run.lives&&!run.paused) stepSolo()
+    debt-=1000/60
+  }
+  renderSolo()
+  frameId=requestAnimationFrame(frame)
+}
+
+selectPlayer()
+run={camera:0,t:0,scroll:0,drift:0,course:[],foes:[],trail:[],flakes:[],shots:[]}
+row(555,1);row(755,2);spawn(0)
+preview=run
+drawTitle()
+for(const name of ['mountain_devourer',enemies[0],enemies[2],'skier',...enemies,...hazards,...scenery,'ramp','Corrupted Snow-Capped Deadwood Sprite']){
+  if(art.has(name)) continue
+  const img=new Image()
+  art.set(name,img)
+  img.onload=()=>{if(!soloActive&&!token) drawTitle()}
+  img.src='/images/'+name+'.png'
+}
+if($('code').value) options(true)

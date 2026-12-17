@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: black-ice
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
