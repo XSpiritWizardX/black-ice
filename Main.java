@@ -33,7 +33,7 @@ public class Main extends JPanel {
     static final Color ICE_BLUE=new Color(183,215,255);
     String weapon;
     int weaponTime;
-    static final int STORM_WARNING=120, STORM_LENGTH=210;
+    static final int STORM_WARNING=120, STORM_LENGTH=210, FIRST_WHITEOUT_METER=10_001;
     final Random weatherRandom=new Random();
     int nextStorm, stormClock;
     static int snowDensity(int meters) { return 95+(int)(Math.min(1600,meters)*.13); }
@@ -545,7 +545,7 @@ public class Main extends JPanel {
         lastDirection=0; cameraX=0; drift=0; lives=maxHealth(); volleys=0;
         ticks=scroll=kills=shield=boost=cooldown=warning=weaponTime=0;
         weapon=null;
-        stormClock=0; nextStorm=220+weatherRandom.nextInt(121);
+        stormClock=0; nextStorm=FIRST_WHITEOUT_METER;
         nextBoss=500;
         nextRow=200;
         row(555,1); row(755,2);

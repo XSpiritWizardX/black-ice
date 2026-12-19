@@ -46,7 +46,7 @@ Run `node test-solo.mjs` for the browser checks. For desktop, compile
 
 ## Solo snowfall
 
-Snow gradually thickens with distance. A **WHITEOUT IN** countdown precedes
-occasional 3.5-second storms. The edges darken while the area immediately
+Snow gradually thickens with distance. Whiteouts are reserved for runs past
+10,000 meters. A **WHITEOUT IN** countdown precedes each 3.5-second storm. The edges darken while the area immediately
 around the skier stays visible. Weather changes visibility only, and its
 timer stops while paused. Multiplayer weather is unchanged.
