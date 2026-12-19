@@ -64,7 +64,13 @@ public class SoloWeaponTest {
         g.stormClock=10;
         assert g.stormStrength()>0 && g.stormStrength()<1;
         for(int i=0;i<10;i++) g.stepWeather();
-        assert g.stormClock==0 && g.nextStorm>=g.scroll/10+240 && g.nextStorm<=g.scroll/10+400;
+        assert g.stormClock==0 && g.nextStorm==12_501;
+        g.scroll=125_000;
+        g.stepWeather();
+        assert g.stormClock==0;
+        g.scroll=125_010;
+        g.stepWeather();
+        assert g.stormClock==Main.STORM_WARNING+Main.STORM_LENGTH;
         g.reset();
         assert g.scroll==0 && g.stormClock==0;
         System.out.println("Desktop snowfall and whiteout checks passed");
