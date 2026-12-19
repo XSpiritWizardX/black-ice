@@ -7,10 +7,14 @@ import javax.swing.*;
 
 // A single host simulates the arena. Clients send controls and receive snapshots.
 final class Arena {
-    static final int PORT=38625, VERSION=0x42494332;
+    static final int PORT=38625, VERSION=0x42494333;
     static final Color BLUE=new Color(39,204,255), PINK=new Color(255,92,132);
     static final Rectangle START=new Rectangle(194,583,332,52);
-    static final String[] MODES={"Co-op (2-8)", "1 vs 1", "2 vs 2", "3 vs 3", "4 vs 4"};
+    static final String[] MODES={"Endless Waves (2-8)", "1 vs 1", "2 vs 2", "3 vs 3", "4 vs 4", "Downhill Co-op (2-8)"};
+    static final int DOWNHILL=5, TREE=0, ROCK=1, COIN=2, HEAL=3, SHIELD=4, RAPID=5, DOUBLE=6, BOOST=7;
+    static final String[] TRAIL_MARK={"","","$","+","S","R","2x",">>"};
+    static boolean cooperative(int mode) { return mode==0 || mode==DOWNHILL; }
+    int nextCourseRow=180, nextRally=250, nextHunter=100, nextDownhillBoss=500, rowNumber;
     final Main game;
     final boolean host;
     final ServerSocket listener;
@@ -61,12 +65,13 @@ final class Arena {
 
     static class World {
         int mode, seconds, wave, countdown, rapid, damage, pickupX, pickupY;
+        int scroll, coins, boost, rally;
         Power pickup=Power.NONE;
         String effect="";
         boolean started;
         String result="";
         Body[] skiers=new Body[8];
-        ArrayList<Body> shots=new ArrayList<>(), monsters=new ArrayList<>();
+        ArrayList<Body> shots=new ArrayList<>(), monsters=new ArrayList<>(), course=new ArrayList<>();
         void write(DataOutputStream out) throws IOException {
             out.writeByte(mode); out.writeBoolean(started); out.writeShort(seconds); out.writeUTF(result);
             for(Body b:skiers) {
@@ -83,12 +88,17 @@ final class Arena {
                 out.writeByte(pickup.ordinal());
                 out.writeShort(pickupX); out.writeShort(pickupY);
                 out.writeUTF(effect);
+            } else if(mode==DOWNHILL && started) {
+                out.writeInt(scroll); out.writeInt(coins); out.writeShort(rally);
+                out.writeUTF(effect);
+                out.writeShort(course.size());
+                for(Body item:course) item.write(out);
             }
         }
         static World read(DataInputStream in) throws IOException {
             World w=new World();
             w.mode=in.readUnsignedByte();
-            if(w.mode>4) throw new IOException("Invalid match");
+            if(w.mode>DOWNHILL) throw new IOException("Invalid match");
             w.started=in.readBoolean(); w.seconds=in.readUnsignedShort(); w.result=in.readUTF();
             for(int i=0;i<8;i++) if(in.readBoolean()) {
                 String name=in.readUTF();
@@ -98,7 +108,7 @@ final class Arena {
             if(shots>256) throw new IOException("Too many shots");
             for(int i=0;i<shots;i++) w.shots.add(Body.read(in));
             int enemies=in.readUnsignedShort();
-            if(enemies>0 && (w.mode!=0 || !w.started))
+            if(enemies>0 && (!cooperative(w.mode) || !w.started))
                 throw new IOException("Invalid wave");
             if(enemies>128) throw new IOException("Too many monsters");
             for(int i=0;i<enemies;i++) w.monsters.add(Body.read(in));
@@ -110,6 +120,16 @@ final class Arena {
                 w.pickup=POWERS[power];
                 w.pickupX=in.readShort(); w.pickupY=in.readShort();
                 w.effect=in.readUTF();
+            } else if(w.mode==DOWNHILL && w.started) {
+                w.scroll=in.readInt(); w.coins=in.readInt(); w.rally=in.readUnsignedShort();
+                w.effect=in.readUTF();
+                int items=in.readUnsignedShort();
+                if(items>96) throw new IOException("Too many course items");
+                for(int i=0;i<items;i++) {
+                    Body item=Body.read(in);
+                    if(item.team<0 || item.team>BOOST) throw new IOException("Invalid course item");
+                    w.course.add(item);
+                }
             }
             return w;
         }
@@ -175,13 +195,14 @@ final class Arena {
         }
     }
 
-    int capacity() { return view.mode==0?8:view.mode*2; }
+    int capacity() { return cooperative(view.mode)?8:view.mode*2; }
     synchronized void lobby() {
         for(int i=0;i<8;i++) {
             if(names[i]==null) { view.skiers[i]=null; continue; }
-            int team=view.mode==0?0:i%2;
+            int team=cooperative(view.mode)?0:i%2;
             Body b=new Body(90+(i/2)*180,team==0?595:155,team,8);
             if(view.mode==0) { b.x=90+(i%4)*180; b.y=320+(i/4)*130; }
+            else if(view.mode==DOWNHILL) { b.x=75+i*80; b.y=300+(i%2)*45; }
             b.name=names[i];
             view.skiers[i]=b;
         }
@@ -261,12 +282,13 @@ final class Arena {
         for(Body b:w.skiers) if(b!=null) n++;
         return n;
     }
-    boolean ready(World w) { return count(w)>=(w.mode==0?2:w.mode*2); }
+    boolean ready(World w) { return count(w)>=(cooperative(w.mode)?2:w.mode*2); }
 
     synchronized void start() {
         if(!host || view.started || !ready(view)) return;
         view.started=true;
         if(view.mode==0) nextWave();
+        else if(view.mode==DOWNHILL) { addCourseRow(view,570); addCourseRow(view,690); }
         else view.seconds=120;
     }
 
@@ -333,7 +355,10 @@ final class Arena {
                     Math.min(100,2+(w.wave-1)/2)));
             }
         }
-        double speed=Math.min(4.8,1.7+.17*w.wave);
+        chase(w,Math.min(4.8,1.7+.17*w.wave));
+    }
+
+    void chase(World w,double speed) {
         for(Body f:w.monsters) {
             Body target=null;
             for(Body b:w.skiers) if(b!=null && b.hp>0 && (target==null ||
@@ -348,6 +373,80 @@ final class Arena {
                 target.hp=Math.max(0,target.hp-(boss?2:1));
                 target.shield=45;
                 if(!boss) f.hp=0;
+            }
+        }
+    }
+
+    void addCourseRow(World w,int y) {
+        int safe=rng.nextInt(6), row=++rowNumber;
+        int hazards=w.scroll>=4500?3:2;
+        // Keep the pickup lane clear; stagger hazards with at least two open lanes.
+        for(int i=1;i<=hazards;i++) {
+            int lane=(safe+i*2-((i==3)?1:0))%6;
+            w.course.add(new Body(75+lane*114,y,(row+i)%3==0?ROCK:TREE,1));
+        }
+        if(row%4==0) w.course.add(new Body(75+safe*114,y,HEAL+(row/4-1)%5,1));
+        else w.course.add(new Body(75+safe*114,y,COIN,1));
+    }
+
+    void teamPickup(World w,int type) {
+        if(type==COIN) { w.coins++;return; }
+        if(type==RAPID) w.rapid=480;
+        if(type==DOUBLE) w.damage=480;
+        if(type==BOOST) w.boost=180;
+        for(Body ally:w.skiers) {
+            if(ally==null || ally.hp<=0) continue;
+            if(type==HEAL) ally.hp=Math.min(8,ally.hp+3);
+            if(type==SHIELD) ally.shield=Math.max(ally.shield,240);
+        }
+    }
+
+    void advanceDownhill(World w) {
+        if(w.rapid>0) w.rapid--;
+        if(w.damage>0) w.damage--;
+        if(w.rally>0) w.rally--;
+        int speed=4+Math.min(2,w.scroll/4000)+(w.boost>0?3:0);
+        if(w.boost>0) w.boost--;
+        w.scroll+=speed;
+        if(w.scroll>=nextCourseRow) {
+            addCourseRow(w,690);
+            nextCourseRow+=180;
+        }
+        for(Body item:w.course) {
+            item.y-=speed;
+            for(Body skier:w.skiers) {
+                if(skier==null || skier.hp<=0 || item.distance(skier)>=36) continue;
+                if(item.team<=ROCK) {
+                    if(skier.shield==0 && w.boost==0) {
+                        skier.hp--;
+                        skier.shield=60;
+                    }
+                } else {
+                    teamPickup(w,item.team);
+                    item.hp=0;
+                    break;
+                }
+            }
+        }
+        w.course.removeIf(item->item.y<65 || item.hp==0);
+        if(w.scroll/10>=nextHunter && w.monsters.size()<16) {
+            nextHunter=w.scroll/10+Math.max(21,40-w.scroll/2000);
+            w.monsters.add(new Body(40+rng.nextInt(640),rng.nextBoolean()?70:690,2,2));
+        }
+        if(w.scroll/10>=nextDownhillBoss) {
+            nextDownhillBoss+=500;
+            w.monsters.add(new Body(360,681,BOSS,12+3*count(w)));
+        }
+        chase(w,Math.min(3.7,1.55+w.scroll/6500.0));
+        if(w.scroll/10>=nextRally && java.util.Arrays.stream(w.skiers).anyMatch(b->b!=null && b.hp>0)) {
+            nextRally+=250;
+            w.rally=150; w.coins+=3;
+            for(int i=0;i<w.skiers.length;i++) {
+                Body skier=w.skiers[i];
+                if(names[i]!=null && skier!=null && skier.hp<=0) {
+                    skier.hp=4; skier.shield=120;
+                    skier.x=75+i*80; skier.y=325;
+                }
             }
         }
     }
@@ -377,7 +476,7 @@ final class Arena {
             Input cmd=controls[i];
             double pace=cmd.dx*cmd.dy==0?4.5:3.18;
             b.x=Math.clamp(b.x+pace*cmd.dx,22,698);
-            b.y=Math.clamp(b.y+pace*cmd.dy,92,681);
+            b.y=Math.clamp(b.y+pace*cmd.dy,w.mode==DOWNHILL?245:92,w.mode==DOWNHILL?445:681);
             if(b.shield>0) b.shield--;
             if(b.cooldown>0) b.cooldown--;
             if(cmd.fire && b.cooldown==0) {
@@ -389,9 +488,10 @@ final class Arena {
             }
         }
         if(w.mode==0) advanceEnemies(w);
+        else if(w.mode==DOWNHILL) advanceDownhill(w);
         for(Body shot:w.shots) {
             shot.x+=shot.vx; shot.y+=shot.vy;
-            if(w.mode==0) {
+            if(cooperative(w.mode)) {
                 for(Body f:w.monsters) if(f.hp>0 && shot.distance(f)<(f.team==BOSS?45:25)) {
                     f.hp=Math.max(0,f.hp-(w.damage>0?2:1)); shot.hp=0; break;
                 }
@@ -411,6 +511,9 @@ final class Arena {
             else if(remaining==0 && w.monsters.isEmpty()) nextWave();
             w.effect=(w.rapid>0?"RAPID "+((w.rapid+59)/60)+"s  ":"")
                 +(w.damage>0?"2x "+((w.damage+59)/60)+"s":"");
+        } else if(w.mode==DOWNHILL) {
+            if(hp[0]==0) w.result=(w.scroll/10)+" m / "+w.coins+" team coins";
+            w.effect=(w.boost>0?"BOOST  ":"")+(w.rapid>0?"RAPID  ":"")+(w.damage>0?"2x":"");
         } else {
             w.seconds=Math.max(0,120-tick/60);
             if(hp[0]==0 || hp[1]==0 || w.seconds==0)
@@ -419,6 +522,23 @@ final class Arena {
     }
 
     Color color(Body b) { return b.team==0?BLUE:PINK; }
+
+    void drawCourse(Graphics2D g,World w) {
+        for(Body item:w.course) {
+            int x=(int)item.x,y=(int)item.y;
+            if(item.team<=ROCK) {
+                g.setColor(Main.RED); g.fillOval(x-23,y+15,46,9);
+                game.sprite(g,item.team==TREE?"snow_pine":"corrupted_boulder",x,y,56);
+            } else {
+                Color accent=item.team==COIN?Main.GOLD:Main.MINT;
+                g.setColor(Main.INK); g.fillOval(x-17,y-17,34,34);
+                g.setColor(accent); g.setStroke(new BasicStroke(2));
+                g.drawOval(x-17,y-17,34,34);
+                game.label(g,TRAIL_MARK[item.team],x,y+6,16,accent);
+            }
+        }
+        if(w.rally>0) game.label(g,"TEAM CHECKPOINT   /   +3 COINS",360,104,17,Main.GOLD);
+    }
 
     synchronized void draw(Graphics2D g) {
         World w=view;
@@ -438,10 +558,10 @@ final class Arena {
                 int x=190+(i%2)*340,y=215+(i/2)*65;
                 game.label(g,(i==me?"> ":"")+(i+1)+"  "+b.name,x,y,19,color(b));
             }
-            if(w.mode!=0) game.label(g,"BLUE                    RED",360,167,16,Color.WHITE);
-            game.label(g,w.mode==0?"Endless waves  /  Pickups help the team":"Last team standing or most HP at timeout",360,495,20,Color.WHITE);
+            if(!cooperative(w.mode)) game.label(g,"BLUE                    RED",360,167,16,Color.WHITE);
+            game.label(g,w.mode==DOWNHILL?"Ski together  /  Share coins and power-ups":w.mode==0?"Endless waves  /  Pickups help the team":"Last team standing or most HP at timeout",360,495,20,Color.WHITE);
             game.label(g,"Equal stats   /   WASD or arrows   /   Hold to fire",360,537,16,Main.MINT);
-            String status=ready(w)?(host?"START  /  ENTER":"Waiting for host"):"Players: "+count(w)+" / "+(w.mode==0?"2 minimum":w.mode*2);
+            String status=ready(w)?(host?"START  /  ENTER":"Waiting for host"):"Players: "+count(w)+" / "+(cooperative(w.mode)?"2 minimum":""+w.mode*2);
             game.button(g,START,status,ready(w)&&host?Main.GOLD:Color.LIGHT_GRAY,Main.INK);
             game.label(g,"Host leaving ends the match",360,680,15,Color.LIGHT_GRAY);
             return;
@@ -450,13 +570,14 @@ final class Arena {
         g.fillRect(0,65,720,645);
         for(int i=0;i<52;i++) {
             g.setColor(new Color(255,255,255,90));
-            g.fillRect(i*173%720,80+i*127%610,3,6);
+            g.fillRect(i*173%720,80+Math.floorMod(i*127-(w.mode==DOWNHILL?w.scroll:0),610),3,6);
         }
         Body self=w.skiers[me];
-        String status=w.mode==0?"Wave "+w.wave+(w.wave%5==0?"  BOSS":""):MODES[w.mode]+"   "+w.seconds+"s";
+        String status=w.mode==DOWNHILL?w.scroll/10+" m  /  "+w.coins+" coins":w.mode==0?"Wave "+w.wave+(w.wave%5==0?"  BOSS":""):MODES[w.mode]+"   "+w.seconds+"s";
         game.label(g,status,165,51,19,Main.GOLD);
         if(self!=null) game.label(g,self.hp>0?"P"+(me+1)+"   HP "+self.hp+"/8":"Spectating",530,51,19,color(self));
-        if(w.mode==0) {
+        if(w.mode==DOWNHILL) drawCourse(g,w);
+        if(cooperative(w.mode)) {
             if(w.pickup!=Power.NONE) {
                 g.setColor(Main.INK); g.fillRoundRect(w.pickupX-37,w.pickupY-17,74,34,12,12);
                 g.setColor(Main.MINT); g.drawRoundRect(w.pickupX-37,w.pickupY-17,74,34,12,12);
@@ -465,7 +586,7 @@ final class Arena {
             if(!w.effect.isEmpty()) game.label(g,w.effect,350,51,15,Main.MINT);
             for(Body f:w.monsters) {
                 boolean boss=f.team==BOSS;
-                game.sprite(g,Main.monsters[boss?8:(w.wave-1)%8],f.x,f.y,boss?94:48);
+                game.sprite(g,Main.monsters[boss?8:w.mode==DOWNHILL?Math.floorMod(w.scroll/1250,8):(w.wave-1)%8],f.x,f.y,boss?94:48);
                 if(boss) game.label(g,"HP "+f.hp,(int)f.x,(int)f.y+48,17,Main.GOLD);
             }
         }

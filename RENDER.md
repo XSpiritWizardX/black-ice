@@ -11,7 +11,7 @@ WASD or arrows, aim with the mouse, hold left click to shoot and use Escape
 to leave. The gold ring identifies your skier. A host leaving ends the room.
 
 With the server running on its default port, run node test-web.mjs with
-Node 18+ to check the HTTP protocol across all five formats.
+Node 18+ to check the HTTP protocol across all six formats.
 
 ## Render
 
@@ -51,3 +51,14 @@ Snow gradually thickens with distance. Whiteouts are reserved for runs past
 A **WHITEOUT IN** countdown precedes each 3.5-second storm. The edges darken while the area immediately
 around the skier stays visible. Weather changes visibility only, and its
 timer stops while paused. Multiplayer weather is unchanged.
+
+## Downhill Co-op (2–8 players)
+
+Pick **Downhill Co-op** for a shared south-only run, or **Endless Waves**
+for the original arena. Dodge trees and rocks as the snow scrolls past and
+shoot the creatures chasing the group. Every coin adds to the same team
+score. Heal, shield, rapid fire, double damage, and boost pickups help the
+whole team. Every 250 meters, surviving to a checkpoint brings back fallen
+connected skiers and earns the team three coins. The Devourer arrives every
+500 meters. The run ends if everyone goes down. Team coins are a match
+score and don't affect Solo saves or upgrades.

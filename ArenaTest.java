@@ -72,5 +72,49 @@ public class ArenaTest {
         w.wave=70000;
         assert snapshot(w).wave==70000;
         System.out.println("Endless co-op tests passed");
+        downstream();
+    }
+    static void downstream() throws IOException {
+        Arena game=new Arena("Host",Arena.DOWNHILL);
+        assert game.capacity()==8 && !game.ready(game.view);
+        assert game.register(null,"Guest")==1;
+        assert game.register(null,"Third")==2;
+        game.rng.setSeed(29);
+        game.start();
+        var w=game.view;
+        assert w.started && !w.course.isEmpty();
+        var host=w.skiers[0]; var guest=w.skiers[1]; var third=w.skiers[2];
+        guest.x=host.x; guest.y=host.y;
+        w.course.clear();
+        w.course.add(new Arena.Body(host.x,host.y+4,Arena.COIN,1));
+        game.simulate(Arena.IDLE);
+        assert w.coins==1 && w.course.isEmpty() && w.scroll==4;
+        host.hp=4; guest.hp=4;
+        w.course.add(new Arena.Body(host.x,host.y+4,Arena.HEAL,1));
+        game.simulate(Arena.IDLE);
+        assert host.hp==7 && guest.hp==7;
+        w.course.add(new Arena.Body(host.x,host.y+4,Arena.SHIELD,1));
+        game.simulate(Arena.IDLE);
+        assert host.shield==240 && guest.shield==240 && third.shield==240;
+        game.teamPickup(w,Arena.BOOST);
+        int prior=w.scroll;
+        game.simulate(Arena.IDLE);
+        assert w.scroll-prior==7;
+        w.course.add(new Arena.Body(510,600,Arena.TREE,1));
+        w.course.add(new Arena.Body(610,600,Arena.COIN,1));
+        guest.hp=0;third.hp=0;game.names[2]=null;
+        w.scroll=2499;
+        game.simulate(Arena.IDLE);
+        assert guest.hp==4 && third.hp==0 && w.rally>0 && w.coins==4;
+        var copy=snapshot(w);
+        assert copy.mode==Arena.DOWNHILL && copy.rally==w.rally && copy.coins==w.coins
+            && copy.scroll==w.scroll && copy.course.size()==w.course.size();
+        w.scroll=4999;
+        game.simulate(Arena.IDLE);
+        assert w.monsters.stream().anyMatch(f->f.team==Arena.BOSS);
+        host.hp=guest.hp=0;
+        game.simulate(Arena.IDLE);
+        assert w.result.contains("team coins");
+        System.out.println("Downhill Co-op shared pickups, rally, and snapshot checks passed");
     }
 }
