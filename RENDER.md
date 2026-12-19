@@ -32,3 +32,14 @@ Chromium installed to check touch controls and layouts. Solo profiles, best runs
 Use A/D or arrows to steer, hold click to fire, P to pause, Enter to retry
 and Escape to return. The bonus timer grants double damage for one run.
 Use node test-solo.mjs to smoke test the browser logic without a server.
+
+## Solo weapon pickups
+
+Ski over the ring marked **L** for Ice Lance (pierces up to three enemies)
+or **F** for Frost Bomb (splashes and slows enemies). Keep firing with the
+same controls. Each pickup lasts 10 seconds of active play; the HUD counts
+down and snowballs return automatically. Pickups don't affect permanent
+upgrades, the south-only slope, or multiplayer.
+
+Run `node test-solo.mjs` for the browser checks. For desktop, compile
+`javac Main.java Arena.java SoloWeaponTest.java` and run `java -ea SoloWeaponTest`.

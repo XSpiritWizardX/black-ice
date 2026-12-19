@@ -193,12 +193,20 @@ function picture(name,px,py,w,h=w){
   if(img?.naturalWidth) g.drawImage(img,Math.trunc(px)-Math.floor(w/2),Math.trunc(py)-Math.floor(h/2),w,h)
 }
 const rand=n=>Math.floor(Math.random()*n)
+const weaponFrames=600
+const weaponPickup={lance:'ICE LANCE',frost:'FROST BOMB'}
+const weaponColor={lance:'#77ffd3',frost:'#b7d7ff'}
+function equipWeapon(r,name){
+  r.weapon=name
+  r.weaponTime=weaponFrames
+  sound('checkpoint')
+}
 function row(y,n){
   for(let block=-3;block<=3;block++){
     const lane=rand(5)
     for(let i=0;i<5;i++){
       const kind=(i+5-lane)%5
-      const name=kind===0?(n%6===0?'gift':n%2===0?'ramp':null):
+      const name=block===0&&kind===3&&n%6===0?(n%12===6?'lance':'frost'):kind===0?(n%6===0?'gift':n%2===0?'ramp':null):
         kind===1?(rand(10)===0?'coin':null):kind===3?null:rand(8)===0?'Corrupted Snow-Capped Deadwood Sprite':hazards[rand(hazards.length)]
       if(name) run.course.push({name,x:block*720+50+i*144+rand(45),y})
     }
@@ -217,7 +225,7 @@ function startSolo(){
   cancelAnimationFrame(frameId)
   if(!selectPlayer()) return
   run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
-    boost:0,shield:0,cool:0,volleys:0,course:[],foes:[],shots:[],double:profile.bonus}
+    boost:0,shield:0,cool:0,volleys:0,weapon:null,weaponTime:0,course:[],foes:[],shots:[],double:profile.bonus}
   profile.bonus=false
   save()
   row(555,1); row(755,2); spawn(0)
@@ -276,6 +284,21 @@ function hurt(effect){
   } else sound(effect)
 }
 const distance=(a,b={x:360,y:305})=>Math.hypot(a.x-b.x,a.y-b.y)
+const canHit=(f,b)=>f.hp>0&&f.y>48&&f.y<760&&f.x>0&&f.x<720&&distance(f,b)<(f.boss?46:26)
+function damageSolo(r,f,damage){
+  f.hit=6
+  f.hp-=damage
+  if(f.hp<=0){r.kills++;sound(f.boss?'checkpoint':'ice_crack')}
+}
+function frostBurst(r,b,damage){
+  b.age=100
+  for(const f of r.foes){
+    if(f.hp<=0||distance(f,b)>95) continue
+    f.frozen=120
+    damageSolo(r,f,damage+1)
+  }
+  burst(b.x,b.y,weaponColor.frost)
+}
 function stepSolo(){
   const r=run,L=profile.levels,level=Math.min(8,Math.floor(r.scroll/3000))
   const speed=4+Math.floor(level/3)+(r.boost?4:0)
@@ -283,6 +306,7 @@ function stepSolo(){
   r.scroll+=speed
   profile.best=Math.max(profile.best,Math.floor(r.scroll/10))
   for(const prop of ['shield','boost','cool','warning']) if(r[prop]) r[prop]--
+  if(r.weaponTime>0&&--r.weaponTime===0) r.weapon=null
   r.drift=.68*r.drift+2.1*(1+.12*L[0])*(down('d','arrowright')-down('a','arrowleft'))
   r.camera+=r.drift
   for(const p of r.trail) p.y-=speed
@@ -301,7 +325,8 @@ function stepSolo(){
       sound('pickup')
     } else {
       if(Math.abs(item.x-360)>=28||Math.abs(item.y-305)>=24) continue
-      if(item.name==='gift'){
+      if(weaponPickup[item.name]) equipWeapon(r,item.name)
+      else if(item.name==='gift'){
         r.lives=Math.min(3+L[5],r.lives+1)
         r.shield=110
         sound('pickup')
@@ -317,25 +342,38 @@ function stepSolo(){
   r.foes=r.foes.filter(f=>f.boss||Math.abs(f.x-360)<720)
   if(!r.foes.length||(!(r.t%(65-level*4))&&r.foes.length<5+level)) spawn(rand(Math.min(8,4+level)))
   if(fire&&!r.cool){
-    const spread=L[6]&&r.volleys%(6-L[6])===0?1:0
-    r.volleys++
+    const kind=r.weapon
+    const spread=!kind&&L[6]&&r.volleys%(6-L[6])===0?1:0
+    if(!kind) r.volleys++
     for(let j=-spread;j<=spread;j++){
-      const angle=Math.atan2(y-305,x-360)+j*.24,v=14+2*L[7]
-      r.shots.push({x:360,y:305,vx:v*Math.cos(angle),vy:v*Math.sin(angle),age:0})
+      const angle=Math.atan2(y-305,x-360)+j*.24,v=(kind==='lance'?24:kind==='frost'?12:14)+2*L[7]
+      r.shots.push({x:360,y:305,vx:v*Math.cos(angle),vy:v*Math.sin(angle),age:0,kind,hits:kind==='lance'?new Set():null})
     }
-    r.cool=r.boost?5-Math.floor(L[3]/2):11-L[3]
+    r.cool=kind==='frost'?22:kind==='lance'?14:r.boost?5-Math.floor(L[3]/2):11-L[3]
   }
   for(const b of r.shots){
     b.x+=b.vx; b.y+=b.vy
-    const hit=r.foes.find(f=>f.hp>0&&f.y>48&&f.y<760&&f.x>0&&f.x<720&&distance(f,b)<(f.boss?46:26))
+    const hit=r.foes.find(f=>canHit(f,b))
+    const damage=(1+L[2])*(r.double?2:1)
+    if(b.kind==='lance'){
+      for(const f of r.foes){
+        if(!canHit(f,b)||b.hits.has(f)) continue
+        b.hits.add(f)
+        damageSolo(r,f,damage+1)
+        burst(f.x,f.y,weaponColor.lance)
+        if(b.hits.size===3){b.age=100;break}
+      }
+      continue
+    }
+    if(b.kind==='frost'){
+      if(hit||b.age>=24) frostBurst(r,b,damage)
+      continue
+    }
     if(!hit) continue
     b.age=100
-    const damage=(1+L[2])*(r.double?2:1)
     for(const f of r.foes){
       if(f.hp<=0||(f!==hit&&distance(hit,f)>=20*L[8])) continue
-      f.hit=6
-      f.hp-=f===hit?damage:Math.max(1,Math.floor(damage/2))
-      if(f.hp<=0){r.kills++;sound(f.boss?'checkpoint':'ice_crack')}
+      damageSolo(r,f,f===hit?damage:Math.max(1,Math.floor(damage/2)))
     }
     burst(hit.x,hit.y,hit.hp<=0?RED:WHITE)
   }
@@ -344,13 +382,15 @@ function stepSolo(){
     if(f.hp<=0) continue
     const phase=++f.age%115,slow=1-.06*L[1],d=Math.max(1,distance(f))
     if(f.boss&&Math.abs(f.x-360)>360) f.x+=Math.sign(360-f.x)*6
+    const chill=f.frozen>0?.45:1
+    if(f.frozen>0) f.frozen--
     if(f.hit) f.hit--
     else if(phase<78){
-      const v=((f.boss?1.35:2.05)+level*.14)*slow/d
+      const v=((f.boss?1.35:2.05)+level*.14)*slow*chill/d
       f.x+=(360-f.x)*v; f.y+=(305-f.y)*v
     } else if(phase===78){
       f.vx=(360-f.x)*8*slow/d; f.vy=(305-f.y)*8*slow/d
-    } else if(phase>=98){f.x+=f.vx;f.y+=f.vy}
+    } else if(phase>=98){f.x+=f.vx*chill;f.y+=f.vy*chill}
     if(distance(f)<(f.boss?45:27)){
       hurt('player_hit')
       if(!r.lives) return
@@ -386,7 +426,11 @@ function scene(r){
   for(const o of r.course){
     const x=Math.trunc(o.x),y=o.y
     if(x<-40||x>760) continue
-    if(o.name==='coin'){
+    if(weaponPickup[o.name]){
+      oval(x,y,20,20,INK)
+      oval(x,y,17,17,weaponColor[o.name],3)
+      label(o.name==='lance'?'L':'F',x,y+6,17,weaponColor[o.name])
+    } else if(o.name==='coin'){
       oval(x,y,14,14,INK);oval(x,y,12,12,GOLD)
       oval(x,y,9,9,'#b8680e',1);box(x-2,y-6,4,12,'#b8680e')
     } else if(o.name==='gift'){
@@ -408,13 +452,19 @@ function scene(r){
     }
     oval(x,y+24,24,5.5,'#2e102e4b')
     picture(enemies[f.type],x+f.hit%2*4,y+Math.trunc(3*Math.sin(f.age*.3)),size)
+    if(f.frozen>0) oval(x,y,Math.round(size*.48),Math.round(size*.48),weaponColor.frost,2)
     if(f.hp>1||f.boss) for(let i=0;i<f.hp;i++) box(x-f.hp*3+i*6,y+size/2,5,5,RED)
   }
   if(r.shield||r.boost) oval(360,305,31,31,r.boost?MINT:GOLD,3)
   g.save();g.translate(360,305);g.rotate(r.drift*.034)
   picture('skier',0,0,32,46)
   g.restore()
-  for(const b of r.shots){oval(b.x,b.y,8,8,INK);oval(b.x,b.y,6,6,WHITE)}
+  for(const b of r.shots){
+    if(b.kind==='lance'){
+      g.save();g.translate(b.x,b.y);g.rotate(Math.atan2(b.vy,b.vx))
+      box(-13,-3,24,6,weaponColor.lance,3);g.restore()
+    } else {const size=b.kind==='frost'?12:8;oval(b.x,b.y,size,size,INK);oval(b.x,b.y,size-2,size-2,weaponColor[b.kind]||WHITE)}
+  }
   for(const p of r.flakes) box(Math.trunc(p.x),Math.trunc(p.y),5,5,p.color)
   for(let i=0;i<95;i++) box((i*173+Math.floor(r.t/3))%720,mod(i*121-r.t*(2+i%4),760),2+i%3,2+i%3,WHITE)
   if(r.lives===1) gradient(610,760,'#aa002000','#aa002096')
@@ -430,6 +480,10 @@ function renderSolo(){
   label('BEST '+profile.best+' m',612,34,17)
   box(12,60,158,32,INK,5)
   label('COINS '+profile.coins,91,82,16,GOLD)
+  if(r.weapon){
+    box(234,60,252,32,INK,5)
+    label(weaponPickup[r.weapon]+'  '+Math.ceil(r.weaponTime/60)+'s',360,82,16,weaponColor[r.weapon])
+  }
   if(r.double){box(550,60,158,32,INK,5);label('2x DAMAGE',629,82,16,MINT)}
   if(r.warning||r.boost||r.shield){
     box(177,704,366,38,INK)

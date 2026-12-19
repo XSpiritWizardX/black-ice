@@ -1,0 +1,46 @@
+public class SoloWeaponTest {
+    static Main.Entity foe(double x) {
+        var f=new Main.Entity("demon-deer",x,450);
+        f.hp=5;
+        return f;
+    }
+    static Main.Entity shot(String name,int age) {
+        var b=new Main.Entity(name,360,450);
+        b.age=age;
+        if(Main.LANCE.equals(name)) b.pierced=new java.util.HashSet<>();
+        return b;
+    }
+    public static void main(String[] args) throws Exception {
+        if(!SoloWeaponTest.class.desiredAssertionStatus()) throw new IllegalStateException("Use -ea");
+        System.setProperty("java.awt.headless","true");
+        Main g=new Main();
+        g.setSize(Main.W,Main.H);
+        g.mode=Main.Mode.RUN;
+        g.reset();
+        g.row(600,6); g.row(800,12);
+        assert g.course.stream().filter(o->Main.LANCE.equals(o.name)).count()==1;
+        assert g.course.stream().filter(o->Main.FROST.equals(o.name)).count()==1;
+        g.course.clear();g.course.add(new Main.Entity(Main.LANCE,360,309));g.step();
+        assert Main.LANCE.equals(g.weapon) && g.weaponTime==600;
+        g.foes.clear();
+        for(int x:new int[]{350,362,373,382}) g.foes.add(foe(x));
+        g.balls.add(shot(Main.LANCE,0));g.step();
+        assert g.foes.get(0).hp==3 && g.foes.get(1).hp==3 && g.foes.get(2).hp==3 && g.foes.get(3).hp==5;
+        assert g.balls.isEmpty();
+        g.foes.clear();g.foes.add(foe(360));g.balls.add(shot(Main.LANCE,0));
+        g.step();g.step();assert g.foes.getFirst().hp==3;
+        g.course.clear();g.course.add(new Main.Entity(Main.FROST,360,309));g.step();
+        assert Main.FROST.equals(g.weapon) && g.weaponTime==600;
+        g.foes.clear();g.balls.clear();
+        for(int x:new int[]{360,430,490}) g.foes.add(foe(x));
+        g.balls.add(shot(Main.FROST,0));g.step();
+        assert g.foes.get(0).hp==3 && g.foes.get(1).hp==3 && g.foes.get(2).hp==5;
+        assert g.foes.get(0).frozen==119 && g.foes.get(1).frozen==119 && g.foes.get(2).frozen==0;
+        g.foes.clear();g.foes.add(foe(430));g.balls.add(shot(Main.FROST,24));g.step();
+        assert g.foes.getFirst().hp==3 && g.foes.getFirst().frozen==119;
+        g.weaponTime=1;g.aiming=true;g.cooldown=0;g.step();
+        assert g.weapon==null && "snow".equals(g.balls.getFirst().name);
+        g.reset();assert g.weapon==null && g.weaponTime==0;
+        System.out.println("Desktop temporary weapon checks passed");
+    }
+}
