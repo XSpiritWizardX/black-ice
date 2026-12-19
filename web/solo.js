@@ -195,11 +195,11 @@ function picture(name,px,py,w,h=w){
 const rand=n=>Math.floor(Math.random()*n)
 const weaponFrames=600
 const stormWarning=120, stormLength=210
-const firstWhiteoutMeter=10_001
+const firstWhiteoutMeter=10_001, whiteoutInterval=2_500
 const snowDensity=meters=>95+Math.floor(Math.min(1600,meters)*.13)
 function stepWeather(r){
   if(r.stormClock>0){
-    if(--r.stormClock===0) r.nextStorm=Math.floor(r.scroll/10)+240+rand(161)
+    if(--r.stormClock===0) r.nextStorm+=whiteoutInterval
   } else if(Math.floor(r.scroll/10)>=r.nextStorm) r.stormClock=stormWarning+stormLength
 }
 function stormStrength(r){

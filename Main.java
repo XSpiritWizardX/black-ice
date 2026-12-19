@@ -34,12 +34,12 @@ public class Main extends JPanel {
     String weapon;
     int weaponTime;
     static final int STORM_WARNING=120, STORM_LENGTH=210, FIRST_WHITEOUT_METER=10_001;
-    final Random weatherRandom=new Random();
+    static final int WHITEOUT_INTERVAL_METERS=2_500;
     int nextStorm, stormClock;
     static int snowDensity(int meters) { return 95+(int)(Math.min(1600,meters)*.13); }
     void stepWeather() {
         if(stormClock>0) {
-            if(--stormClock==0) nextStorm=scroll/10+240+weatherRandom.nextInt(161);
+            if(--stormClock==0) nextStorm+=WHITEOUT_INTERVAL_METERS;
         } else if(scroll/10>=nextStorm) stormClock=STORM_WARNING+STORM_LENGTH;
     }
     double stormStrength() {
