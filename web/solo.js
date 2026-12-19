@@ -194,6 +194,19 @@ function picture(name,px,py,w,h=w){
 }
 const rand=n=>Math.floor(Math.random()*n)
 const weaponFrames=600
+const stormWarning=120, stormLength=210
+const firstStorm=()=>220+rand(121)
+const snowDensity=meters=>95+Math.floor(Math.min(1600,meters)*.13)
+function stepWeather(r){
+  if(r.stormClock>0){
+    if(--r.stormClock===0) r.nextStorm=Math.floor(r.scroll/10)+240+rand(161)
+  } else if(Math.floor(r.scroll/10)>=r.nextStorm) r.stormClock=stormWarning+stormLength
+}
+function stormStrength(r){
+  const t=r.stormClock??0
+  if(t<=0||t>stormLength) return 0
+  return Math.min(1,(stormLength-t)/35,t/35)
+}
 const weaponPickup={lance:'ICE LANCE',frost:'FROST BOMB'}
 const weaponColor={lance:'#77ffd3',frost:'#b7d7ff'}
 function equipWeapon(r,name){
@@ -225,7 +238,7 @@ function startSolo(){
   cancelAnimationFrame(frameId)
   if(!selectPlayer()) return
   run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
-    boost:0,shield:0,cool:0,volleys:0,weapon:null,weaponTime:0,course:[],foes:[],shots:[],double:profile.bonus}
+    boost:0,shield:0,cool:0,volleys:0,weapon:null,weaponTime:0,stormClock:0,nextStorm:firstStorm(),course:[],foes:[],shots:[],double:profile.bonus}
   profile.bonus=false
   save()
   row(555,1); row(755,2); spawn(0)
@@ -304,6 +317,7 @@ function stepSolo(){
   const speed=4+Math.floor(level/3)+(r.boost?4:0)
   r.t++
   r.scroll+=speed
+  stepWeather(r)
   profile.best=Math.max(profile.best,Math.floor(r.scroll/10))
   for(const prop of ['shield','boost','cool','warning']) if(r[prop]) r[prop]--
   if(r.weaponTime>0&&--r.weaponTime===0) r.weapon=null
@@ -466,7 +480,19 @@ function scene(r){
     } else {const size=b.kind==='frost'?12:8;oval(b.x,b.y,size,size,INK);oval(b.x,b.y,size-2,size-2,weaponColor[b.kind]||WHITE)}
   }
   for(const p of r.flakes) box(Math.trunc(p.x),Math.trunc(p.y),5,5,p.color)
-  for(let i=0;i<95;i++) box((i*173+Math.floor(r.t/3))%720,mod(i*121-r.t*(2+i%4),760),2+i%3,2+i%3,WHITE)
+  const storm=stormStrength(r)
+  if(storm>0) {
+    const shade=g.createRadialGradient(360,305,70,360,305,215)
+    shade.addColorStop(0,'rgba(9,16,31,0)')
+    shade.addColorStop(1,'rgba(9,16,31,'+(storm*.91)+')')
+    box(0,0,720,760,shade)
+  }
+  const count=snowDensity(Math.floor(r.scroll/10))+Math.floor(180*storm)
+  const wind=Math.floor(r.t/3)+Math.floor(90*storm)
+  for(let i=0;i<count;i++){
+    const size=2+i%3+(i>=95?Math.floor(storm*2):0)
+    box(mod(i*173+wind,720),mod(i*121-r.t*(2+i%4),760),size,size,i<95?WHITE:'#e3efffd0')
+  }
   if(r.lives===1) gradient(610,760,'#aa002000','#aa002096')
 }
 const menuRect=[220,475,280,48]
@@ -485,6 +511,11 @@ function renderSolo(){
     label(weaponPickup[r.weapon]+'  '+Math.ceil(r.weaponTime/60)+'s',360,82,16,weaponColor[r.weapon])
   }
   if(r.double){box(550,60,158,32,INK,5);label('2x DAMAGE',629,82,16,MINT)}
+  if(r.stormClock>0){
+    box(218,98,284,34,INK,5)
+    label(r.stormClock>stormLength?'WHITEOUT IN '+Math.ceil((r.stormClock-stormLength)/60)+'s':'WHITEOUT',360,121,18,
+      r.stormClock>stormLength?GOLD:'#c8dcff')
+  }
   if(r.warning||r.boost||r.shield){
     box(177,704,366,38,INK)
     label(r.warning?'THE DEVOURER HAS AWOKEN':r.boost?'RAPID FIRE  /  INVINCIBLE':'SHIELDED',360,730,19,r.warning?'pink':MINT)

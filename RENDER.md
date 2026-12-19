@@ -43,3 +43,10 @@ upgrades, the south-only slope, or multiplayer.
 
 Run `node test-solo.mjs` for the browser checks. For desktop, compile
 `javac Main.java Arena.java SoloWeaponTest.java` and run `java -ea SoloWeaponTest`.
+
+## Solo snowfall
+
+Snow gradually thickens with distance. A **WHITEOUT IN** countdown precedes
+occasional 3.5-second storms. The edges darken while the area immediately
+around the skier stays visible. Weather changes visibility only, and its
+timer stops while paused. Multiplayer weather is unchanged.

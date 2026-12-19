@@ -33,6 +33,19 @@ public class Main extends JPanel {
     static final Color ICE_BLUE=new Color(183,215,255);
     String weapon;
     int weaponTime;
+    static final int STORM_WARNING=120, STORM_LENGTH=210;
+    final Random weatherRandom=new Random();
+    int nextStorm, stormClock;
+    static int snowDensity(int meters) { return 95+(int)(Math.min(1600,meters)*.13); }
+    void stepWeather() {
+        if(stormClock>0) {
+            if(--stormClock==0) nextStorm=scroll/10+240+weatherRandom.nextInt(161);
+        } else if(scroll/10>=nextStorm) stormClock=STORM_WARNING+STORM_LENGTH;
+    }
+    double stormStrength() {
+        if(stormClock<=0 || stormClock>STORM_LENGTH) return 0;
+        return Math.min(1,Math.min((STORM_LENGTH-stormClock)/35.0,stormClock/35.0));
+    }
     static boolean isWeapon(String name) { return LANCE.equals(name)||FROST.equals(name); }
     static Color weaponColor(String name) { return LANCE.equals(name)?MINT:ICE_BLUE; }
     static class Entity {
@@ -532,6 +545,7 @@ public class Main extends JPanel {
         lastDirection=0; cameraX=0; drift=0; lives=maxHealth(); volleys=0;
         ticks=scroll=kills=shield=boost=cooldown=warning=weaponTime=0;
         weapon=null;
+        stormClock=0; nextStorm=220+weatherRandom.nextInt(121);
         nextBoss=500;
         nextRow=200;
         row(555,1); row(755,2);
@@ -654,6 +668,7 @@ public class Main extends JPanel {
         int level=Math.min(8,scroll/3000);
         int speed=4+level/3+(boost>0 ? 4 : 0);
         scroll+=speed;
+        stepWeather();
         best=Math.max(best,scroll/10);
         if(shield>0) shield--;
         if(boost>0) boost--;
@@ -939,9 +954,19 @@ public class Main extends JPanel {
             g.setColor(p.name.equals("red")?RED:p.name.equals("gold")?GOLD:Color.WHITE);
             g.fillRect((int)p.x,(int)p.y,5,5);
         }
-        for(int i=0;i<95;i++) {
-            g.setColor(Color.WHITE);
-            g.fillRect((i*173+ticks/3)%W,Math.floorMod(i*121-ticks*(2+i%4),H),2+i%3,2+i%3);
+        double storm=stormStrength();
+        if(storm>0) {
+            g.setPaint(new RadialGradientPaint(player,Y,215,new float[]{70f/215f,1f},
+                new Color[]{new Color(9,16,31,0),new Color(9,16,31,(int)(storm*232))}));
+            g.fillRect(0,0,W,H);
+        }
+        int snowCount=snowDensity(scroll/10)+(int)(180*storm);
+        int wind=ticks/3+(int)(90*storm);
+        Color thickSnow=new Color(227,239,255,208);
+        for(int i=0;i<snowCount;i++) {
+            g.setColor(i<95?Color.WHITE:thickSnow);
+            int size=2+i%3+(i>=95?(int)(storm*2):0);
+            g.fillRect(Math.floorMod(i*173+wind,W),Math.floorMod(i*121-ticks*(2+i%4),H),size,size);
         }
         if(lives==1) {
             g.setPaint(new GradientPaint(0,H,new Color(170,0,32,150),0,H-150,new Color(170,0,32,0)));
@@ -968,6 +993,11 @@ public class Main extends JPanel {
             if(doubleDamage) {
                 g.setColor(INK); g.fillRoundRect(550,60,158,32,10,10);
                 label(g,"2x DAMAGE",629,82,16,MINT);
+            }
+            if(stormClock>0) {
+                g.setColor(INK); g.fillRoundRect(218,98,284,34,10,10);
+                label(g,stormClock>STORM_LENGTH?"WHITEOUT IN "+((stormClock-STORM_LENGTH+59)/60)+"s":"WHITEOUT",
+                    360,121,18,stormClock>STORM_LENGTH?GOLD:ICE_BLUE);
             }
             if(warning>0 || boost>0 || shield>0) {
                 g.setColor(INK); g.fillRect(177,704,366,38);

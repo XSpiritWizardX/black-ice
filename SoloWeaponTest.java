@@ -42,5 +42,28 @@ public class SoloWeaponTest {
         assert g.weapon==null && "snow".equals(g.balls.getFirst().name);
         g.reset();assert g.weapon==null && g.weaponTime==0;
         System.out.println("Desktop temporary weapon checks passed");
+        assert Main.snowDensity(0)==95 && Main.snowDensity(600)>Main.snowDensity(200)
+            && Main.snowDensity(1600)==Main.snowDensity(9999);
+        assert g.nextStorm>=220 && g.nextStorm<=340 && g.stormClock==0;
+        g.aiming=false;
+        g.scroll=g.nextStorm*10-4;
+        g.step();
+        assert g.stormClock==Main.STORM_WARNING+Main.STORM_LENGTH && g.stormStrength()==0;
+        g.mode=Main.Mode.PAUSE;
+        g.step();
+        assert g.stormClock==Main.STORM_WARNING+Main.STORM_LENGTH;
+        g.mode=Main.Mode.RUN;
+        for(int i=0;i<Main.STORM_WARNING+40;i++) g.stepWeather();
+        assert g.stormClock==Main.STORM_LENGTH-40 && g.stormStrength()==1;
+        var image=new java.awt.image.BufferedImage(Main.W,Main.H,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var graphics=image.createGraphics();
+        try { g.paint(graphics); } finally { graphics.dispose(); }
+        g.stormClock=10;
+        assert g.stormStrength()>0 && g.stormStrength()<1;
+        for(int i=0;i<10;i++) g.stepWeather();
+        assert g.stormClock==0 && g.nextStorm>=g.scroll/10+240 && g.nextStorm<=g.scroll/10+400;
+        g.reset();
+        assert g.scroll==0 && g.stormClock==0;
+        System.out.println("Desktop snowfall and whiteout checks passed");
     }
 }
