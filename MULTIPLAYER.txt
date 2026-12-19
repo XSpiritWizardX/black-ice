@@ -10,7 +10,7 @@ then select Multiplayer. Use a trusted private network. Match traffic is
 unencrypted and anyone who can reach the open lobby can join.
 
 HOST
-Choose Host match and a format. Share your reachable IP address with the
+Choose Host match and a format. All desktop players must use the same new build. Share your reachable IP address with the
 other players. The lobby shows one local IPv4 address and uses TCP 38625.
 Press Enter or click Start when everyone is present. Leaving ends the match.
 
@@ -45,3 +45,14 @@ timeout. Equal health is a draw. A disconnected player is eliminated.
 
 Everyone starts with eight health and the same weapon in the arena.
 Coins, upgrades, ad rewards and distance records belong to solo runs.
+
+## Downhill Co-op (2–8 players)
+
+Pick Downhill Co-op for a shared south-only run, or Endless Waves
+for the original arena. Dodge trees and rocks as the snow scrolls past and
+shoot the creatures chasing the group. Every coin adds to the same team
+score. Heal, shield, rapid fire, double damage, and boost pickups help the
+whole team. Every 250 meters, surviving to a checkpoint brings back fallen
+connected skiers and earns the team three coins. The Devourer arrives every
+500 meters. The run ends if everyone goes down. Team coins are a match
+score and don't affect Solo saves or upgrades.

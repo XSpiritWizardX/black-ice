@@ -57,7 +57,7 @@ public class Web {
             Room r;
             int id=0;
             if(v[0].equals("new")) {
-                if(!code.matches("[0-4]")) return "Invalid mode";
+                if(!code.matches("[0-5]")) return "Invalid mode";
                 if(rooms.size()>=100) return "Server full";
                 do code=UUID.randomUUID().toString().substring(0,8);
                 while(rooms.containsKey(code));

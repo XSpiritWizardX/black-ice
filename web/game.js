@@ -258,23 +258,24 @@ function draw(data) {
   const text=()=>String.fromCharCode(...Array.from({length:short()},byte))
   const body=()=>({x:short(),y:short(),team:byte(),hp:byte(),shield:byte()})
   const mode=byte(), started=byte(), time=short(), result=text()
+  const downhill=mode===5, versus=mode>0&&!downhill
   const players=Array.from({length:8},()=>byte()?{name:text(),...body()}:null)
   if(started && !playing) music("corrupted_christmas")
   if(!started) {
-    const count=players.filter(Boolean).length,need=mode*2||2
+    const count=players.filter(Boolean).length,need=versus?mode*2:2
     $('start').disabled=count<need
     withTitle(()=>{
       box(0,0,720,760,INK)
       lights(12)
       label('BLACK ICE   /   '+$('mode').options[mode].text,360,88,30)
       label('Room: '+room+'   /   Copy invite link',360,124,17,GOLD)
-      if(mode) label('BLUE                    RED',360,167,16)
+      if(versus) label('BLUE                    RED',360,167,16)
       players.forEach((p,i)=>{
         if(p) label((i===me?'> ':'')+(i+1)+'  '+p.name,190+i%2*340,215+Math.floor(i/2)*65,19,colors[p.team])
       })
-      label(mode?'Last team standing or most HP at timeout':'Endless waves  /  Pickups help the team',360,495,20)
+      label(downhill?'Ski together  /  Share coins and power-ups':versus?'Last team standing or most HP at timeout':'Endless waves  /  Pickups help the team',360,495,20)
       label(touchUI?'Move with left stick   /   Aim and fire with right':'Equal stats   /   WASD or arrows   /   Hold to fire',360,537,16,MINT)
-      const status=count<need?'Players: '+count+' / '+(mode?need:'2 minimum'):me?'Waiting for host':touchUI?'START':'START  /  ENTER'
+      const status=count<need?'Players: '+count+' / '+(versus?need:'2 minimum'):me?'Waiting for host':touchUI?'START':'START  /  ENTER'
       drawButton([194,583,332,52],status,count>=need&&!me?GOLD:'#c0c0c0')
       label('Host leaving ends the match',360,680,15,'#c0c0c0')
       label(touchUI?'Leave match':'ESC   /   Leave match',360,745,16,GOLD)
@@ -290,22 +291,40 @@ function draw(data) {
   ice.hidden=false
   const shots=Array.from({length:short()},body), monsters=Array.from({length:short()},body)
   // Arena.World appends co-op data only for a running team match.
-  let wave=0,countdown=0,pickup,px,py,effect
+  let wave=0,countdown=0,pickup,px,py,effect,scroll=0,coins=0,rally=0,course=[]
+  const int=()=>{const n=data.getInt32(i);i+=4;return n}
   if(!mode){
-    wave=data.getInt32(i)
-    i+=4
+    wave=int()
     countdown=short()
     pickup=['','HEAL','SHIELD','RAPID','DOUBLE'][byte()]
     px=short(); py=short(); effect=text()
+  } else if(downhill){
+    scroll=int(); coins=int(); rally=short(); effect=text()
+    course=Array.from({length:short()},body)
   }
   g.imageSmoothingEnabled=false
   box(0,0,720,760,INK)
   lights(12)
   label(touchUI?'Tap Leave to exit':'ESC   /   Leave match',360,745,16,GOLD)
   gradient(65,710,'#424f66','#8797ad')
-  for(let i=0;i<52;i++) box(i*173%720,80+i*127%610,3,6,'#ffffff5a')
+  for(let i=0;i<52;i++) box(i*173%720,80+((i*127-scroll)%610+610)%610,3,6,'#ffffff5a')
   const self=players[me]
-  label(mode?$('mode').options[mode].text+'   '+time+'s':'Wave '+wave+(wave%5===0?'  BOSS':''),165,51,19,GOLD)
+  label(downhill?Math.floor(scroll/10)+' m  /  '+coins+' coins':versus?$('mode').options[mode].text+'   '+time+'s':'Wave '+wave+(wave%5===0?'  BOSS':''),165,51,19,GOLD)
+  if(downhill){
+    for(const item of course){
+      const {x,y,team}=item
+      if(team<2){
+        oval(x,y+19,23,5,RED)
+        picture(team===0?'assets/snow_pine':'assets/corrupted_boulder',x,y,56)
+      } else {
+        const color=team===2?GOLD:MINT
+        oval(x,y,17,17,INK)
+        oval(x,y,17,17,color,2)
+        label(['','','$','+','S','R','2x','>>'][team],x,y+6,16,color)
+      }
+    }
+    if(rally) label('TEAM CHECKPOINT   /   +3 COINS',360,104,17,GOLD)
+  }
   label(self.hp?'P'+(me+1)+'   HP '+self.hp+'/8':'Spectating',530,51,19,colors[self.team])
   if(pickup){
     box(px-38,py-18,76,36,MINT,6)
@@ -315,7 +334,7 @@ function draw(data) {
   if(effect) label(effect,350,51,15,MINT)
   for(const b of monsters){
     const boss=b.team===3
-    picture(enemies[boss?8:(wave-1)%8],b.x,b.y,boss?94:48)
+    picture(enemies[boss?8:downhill?Math.floor(scroll/1250)%8:(wave-1)%8],b.x,b.y,boss?94:48)
     if(boss) label('HP '+b.hp,b.x,b.y+48,17,GOLD)
   }
   players.forEach((p,id)=>{
