@@ -30,6 +30,19 @@ async function test(browser){
   await touch('touchEnd')
   await page.waitForTimeout(50)
   assert(await page.evaluate(()=>!fire&&!mx))
+  await touch('touchStart',await point('move',.3,-.3,1))
+  await page.waitForFunction(()=>run.drift>0&&run.dy<0)
+  await touch('touchEnd')
+  await page.evaluate(()=>{
+    const paint=g.fillText.bind(g)
+    window.slopeLabels=new Set()
+    g.fillText=(text,...args)=>{window.slopeLabels.add(text);paint(text,...args)}
+    run.t=run.turnAt-turnWarning-1
+  })
+  await page.waitForFunction(()=>run.heading===0&&run.pending>0&&[...slopeLabels].some(s=>s.startsWith('TURN ')))
+  const announced=await page.evaluate(()=>run.pending)
+  await page.evaluate(()=>run.t=run.turnAt-1)
+  await page.waitForFunction(h=>run.heading===h&&run.pending===-1&&[...slopeLabels].some(s=>s==='SLOPE '+slopes[h][3]+' '+slopes[h][2]),announced)
   await page.tap('#pause')
   await page.waitForFunction(()=>run.paused)
   await page.tap('#pause')

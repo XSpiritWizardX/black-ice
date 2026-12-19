@@ -171,7 +171,7 @@ function drawTitle(){
       label('BLACK ICE',364,329,81,RED)
       label('BLACK ICE',360,324,81)
       label('A   C O R R U P T E D   C H R I S T M A S',360,359,17,GOLD)
-      label(touchUI?'Drag the left stick to carve':'A / D or arrows to carve    P to pause',360,407,17)
+      label(touchUI?'Drag the left stick to carve':'WASD or arrows to carve    P to pause',360,407,17)
       label(touchUI?'Aim with the right stick or touch a target':'Aim with the mouse and hold to throw',360,436,17)
       label('Collect gold coins to buy upgrades',360,475,18,GOLD)
       label('Dodge red markers. Ramps boost you. Gifts heal.',360,506,16,MINT)
@@ -193,21 +193,35 @@ function picture(name,px,py,w,h=w){
   if(img?.naturalWidth) g.drawImage(img,Math.trunc(px)-Math.floor(w/2),Math.trunc(py)-Math.floor(h/2),w,h)
 }
 const rand=n=>Math.floor(Math.random()*n)
-function row(y,n){
+// Clockwise from south, in screen coordinates (positive Y points down).
+const D=Math.SQRT1_2
+const slopes=[
+  [0,1,'S', '↓'],[-D,D,'SW','↙'],[-1,0,'W','←'],[-D,-D,'NW','↖'],
+  [0,-1,'N','↑'],[D,-D,'NE','↗'],[1,0,'E','→'],[D,D,'SE','↘']
+]
+const turnWarning=150
+const turnInterval=meters=>Math.max(420,1080-30*Math.floor(meters/50))
+function nextHeading(heading,roll){
+  return (heading+1+roll)%slopes.length
+}
+function row(ahead,n){
+  const [sx,sy]=slopes[run.heading??0]
   for(let block=-3;block<=3;block++){
     const lane=rand(5)
     for(let i=0;i<5;i++){
       const kind=(i+5-lane)%5
       const name=kind===0?(n%6===0?'gift':n%2===0?'ramp':null):
         kind===1?(rand(10)===0?'coin':null):kind===3?null:rand(8)===0?'Corrupted Snow-Capped Deadwood Sprite':hazards[rand(hazards.length)]
-      if(name) run.course.push({name,x:block*720+50+i*144+rand(45),y})
+      const side=block*720-310+i*144+rand(45)
+      if(name) run.course.push({name,x:360+sx*ahead+sy*side,y:305+sy*ahead-sx*side})
     }
   }
 }
 function spawn(type){
   const edge=rand(4),boss=type===8
-  run.foes.push({type,boss,x:boss?360:edge<2?edge*800-40:70+rand(580),
-    y:boss?0:edge<2?110+rand(470):edge===2?-40:800,
+  const [sx,sy]=slopes[run.heading??0]
+  run.foes.push({type,boss,x:boss?360+255*sx:edge<2?edge*800-40:70+rand(580),
+    y:boss?305+255*sy:edge<2?110+rand(470):edge===2?-40:800,
     hp:boss?12:type>=6?3:type===0||type===3?1:2,age:0,hit:0})
   if(boss){run.warning=105;sound('boss_appearance')}
   if(type===5) sound('wendigo_screech')
@@ -216,11 +230,11 @@ let frameId
 function startSolo(){
   cancelAnimationFrame(frameId)
   if(!selectPlayer()) return
-  run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
+  run={camera:0,cameraY:0,dy:0,heading:0,pending:-1,turnAt:turnInterval(0),warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
     boost:0,shield:0,cool:0,volleys:0,course:[],foes:[],shots:[],double:profile.bonus}
   profile.bonus=false
   save()
-  row(555,1); row(755,2); spawn(0)
+  row(250,1); row(450,2); spawn(0)
   clearControls()
   originX=360
   originY=305
@@ -283,17 +297,35 @@ function stepSolo(){
   r.scroll+=speed
   profile.best=Math.max(profile.best,Math.floor(r.scroll/10))
   for(const prop of ['shield','boost','cool','warning']) if(r[prop]) r[prop]--
-  r.drift=.68*r.drift+2.1*(1+.12*L[0])*(down('d','arrowright')-down('a','arrowleft'))
-  r.camera+=r.drift
-  for(const p of r.trail) p.y-=speed
-  r.trail=r.trail.filter(p=>p.y>=40)
+  if(r.pending<0 && r.turnAt-r.t<=turnWarning) r.pending=nextHeading(r.heading,rand(7))
+  const turned=r.t>=r.turnAt
+  if(turned){
+    r.heading=r.pending
+    r.pending=-1
+    r.turnAt=r.t+turnInterval(Math.floor(r.scroll/10))
+  }
+  const [sx,sy]=slopes[r.heading]
+  const hx=down('d','arrowright')-down('a','arrowleft')
+  const hy=down('s','arrowdown')-down('w','arrowup')
+  const steering=Math.min(speed*.85, 3.6*(1+.12*L[0]))/Math.max(1,Math.hypot(hx,hy))
+  r.drift=.68*r.drift+.32*steering*hx
+  r.dy=.68*r.dy+.32*steering*hy
+  const dx=sx*speed+r.drift,dy=sy*speed+r.dy
+  r.camera+=dx
+  r.cameraY+=dy
   for(const p of r.flakes){p.x+=p.vx;p.y+=p.vy;p.vy+=.16}
   r.flakes=r.flakes.filter(p=>++p.age<=17)
-  for(const list of [r.course,r.foes,r.shots,r.flakes,r.trail]) for(const item of list) item.x-=r.drift
-  r.trail.push({x:360,y:289})
-  if(r.scroll>=r.next){ row(800,r.next/200+2); r.next+=200 }
+  for(const list of [r.course,r.foes,r.shots,r.flakes,r.trail]) for(const item of list){
+    item.x-=dx
+    item.y-=dy
+  }
+  r.trail=r.trail.filter(p=>++p.age<65)
+  r.trail.push({x:360-sx*16,y:305-sy*16,sx,sy,age:0})
+  if(turned || r.scroll>=r.next){
+    row(495,r.next/200+2)
+    r.next=r.scroll+200
+  }
   for(const item of r.course){
-    item.y-=speed
     if(item.name==='coin'){
       if(distance(item)>=36+16*L[4]) continue
       profile.coins++
@@ -309,12 +341,12 @@ function stepSolo(){
       else hurt('crash')
     }
     burst(item.x,item.y,item.name==='coin'?GOLD:WHITE)
-    item.y=-100
+    item.used=true
     if(!r.lives) return
   }
-  r.course=r.course.filter(o=>o.y>0)
+  r.course=r.course.filter(o=>!o.used&&distance(o)<1100)
   if(r.scroll>=r.boss){spawn(8);r.boss+=5000}
-  r.foes=r.foes.filter(f=>f.boss||Math.abs(f.x-360)<720)
+  r.foes=r.foes.filter(f=>f.boss||distance(f)<900)
   if(!r.foes.length||(!(r.t%(65-level*4))&&r.foes.length<5+level)) spawn(rand(Math.min(8,4+level)))
   if(fire&&!r.cool){
     const spread=L[6]&&r.volleys%(6-L[6])===0?1:0
@@ -374,7 +406,7 @@ function scene(r){
   g.imageSmoothingEnabled=false
   gradient(0,760,'#35373f','#b8b9bd')
   for(let i=0;i<240;i++){
-    const x=mod(i*317-Math.round(r.camera),820)-50,y=mod(i*113-r.scroll,860)-50
+    const x=mod(i*317-Math.round(r.camera),820)-50,y=mod(i*113-(r.cameraY??0),860)-50
     if(i<12) picture(scenery[i*7%12],x,y,42)
     else {
       const color=i%3?'#ffffff55':'#14141832'
@@ -382,10 +414,11 @@ function scene(r){
       if(i%7===0) box(x+6,y-3,19,3,color)
     }
   }
-  for(const p of r.trail) for(const dx of [-9,9]) box(Math.trunc(p.x)+dx,p.y,3,10,'#f5f5f59b')
+  for(const p of r.trail) for(const side of [-9,9])
+    box(p.x+p.sy*side,p.y-p.sx*side,3,3,'#f5f5f59b')
   for(const o of r.course){
     const x=Math.trunc(o.x),y=o.y
-    if(x<-40||x>760) continue
+    if(x<-40||x>760||y<-40||y>800) continue
     if(o.name==='coin'){
       oval(x,y,14,14,INK);oval(x,y,12,12,GOLD)
       oval(x,y,9,9,'#b8680e',1);box(x-2,y-6,4,12,'#b8680e')
@@ -411,7 +444,7 @@ function scene(r){
     if(f.hp>1||f.boss) for(let i=0;i<f.hp;i++) box(x-f.hp*3+i*6,y+size/2,5,5,RED)
   }
   if(r.shield||r.boost) oval(360,305,31,31,r.boost?MINT:GOLD,3)
-  g.save();g.translate(360,305);g.rotate(r.drift*.034)
+  g.save();g.translate(360,305);g.rotate((r.heading??0)*Math.PI/4+(slopes[r.heading??0][1]*r.drift-slopes[r.heading??0][0]*(r.dy??0))*.034)
   picture('skier',0,0,32,46)
   g.restore()
   for(const b of r.shots){oval(b.x,b.y,8,8,INK);oval(b.x,b.y,6,6,WHITE)}
@@ -431,6 +464,10 @@ function renderSolo(){
   box(12,60,158,32,INK,5)
   label('COINS '+profile.coins,91,82,16,GOLD)
   if(r.double){box(550,60,158,32,INK,5);label('2x DAMAGE',629,82,16,MINT)}
+  const active=slopes[r.heading], upcoming=slopes[r.pending]
+  box(237,60,246,32,INK,5)
+  label(upcoming?'TURN '+upcoming[3]+' '+upcoming[2]+' IN '+Math.ceil((r.turnAt-r.t)/60)+'s':
+    'SLOPE '+active[3]+' '+active[2],360,82,17,upcoming?GOLD:MINT)
   if(r.warning||r.boost||r.shield){
     box(177,704,366,38,INK)
     label(r.warning?'THE DEVOURER HAS AWOKEN':r.boost?'RAPID FIRE  /  INVINCIBLE':'SHIELDED',360,730,19,r.warning?'pink':MINT)
@@ -460,7 +497,7 @@ function frame(now){
 
 selectPlayer()
 run={camera:0,t:0,scroll:0,drift:0,course:[],foes:[],trail:[],flakes:[],shots:[]}
-row(555,1);row(755,2);spawn(0)
+row(250,1);row(450,2);spawn(0)
 preview=run
 drawTitle()
 for(const name of ['mountain_devourer',enemies[0],enemies[2],'skier',...enemies,...hazards,...scenery,'ramp','Corrupted Snow-Capped Deadwood Sprite']){
