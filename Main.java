@@ -44,17 +44,7 @@ public class Main extends JPanel {
     final ArrayList<Entity> foes = new ArrayList<>(), balls = new ArrayList<>(),
         course = new ArrayList<>(), flakes = new ArrayList<>(), trail = new ArrayList<>();
     final int player=W/2;
-    static final double DIAGONAL=Math.sqrt(.5);
-    // Clockwise from south, in screen coordinates.
-    static final double[] SLOPE_X={0,-DIAGONAL,-1,-DIAGONAL,0,DIAGONAL,1,DIAGONAL};
-    static final double[] SLOPE_Y={1,DIAGONAL,0,-DIAGONAL,-1,-DIAGONAL,0,DIAGONAL};
-    static final String[] SLOPE_NAME={"S","SW","W","NW","N","NE","E","SE"};
-    static final String[] SLOPE_ARROW={"↓","↙","←","↖","↑","↗","→","↘"};
-    static final int TURN_WARNING=150;
-    static int turnInterval(int meters) { return Math.max(420,1080-30*(meters/50)); }
-    static int nextHeading(int heading,int roll) { return (heading+1+roll)%8; }
-    double drift, driftY, cameraX, cameraY;
-    int heading, pendingHeading=-1, turnAt;
+    double drift, cameraX;
     int ticks, scroll, lives, kills, best, shield, boost, cooldown, nextRow, nextBoss, warning;
     int mouseX, mouseY;
     boolean aiming;
@@ -532,24 +522,21 @@ public class Main extends JPanel {
 
     void reset() {
         course.clear(); foes.clear(); balls.clear(); flakes.clear(); trail.clear();
-        lastDirection=0; cameraX=cameraY=drift=driftY=0; lives=maxHealth(); volleys=0;
-        heading=0; pendingHeading=-1; turnAt=turnInterval(0);
+        lastDirection=0; cameraX=0; drift=0; lives=maxHealth(); volleys=0;
         ticks=scroll=kills=shield=boost=cooldown=warning=0;
         nextBoss=500;
         nextRow=200;
-        row(250,1); row(450,2);
+        row(555,1); row(755,2);
         spawn(0);
     }
     String pick(String[] names) { return names[random.nextInt(names.length)]; }
 
-    void row(int ahead, int number) {
-        double sx=SLOPE_X[heading], sy=SLOPE_Y[heading];
-        // Place rows across the slope. Existing obstacles stay where they are on turns.
+    void row(int y, int number) {
+        // Cover the farthest sideways travel possible before the row scrolls away.
         for(int block=-3;block<=3;block++) {
             int lane=random.nextInt(5);
             for(int i=0;i<5;i++) {
-                int side=block*W-310+i*144+random.nextInt(45);
-                double x=player+sx*ahead+sy*side, y=Y+sy*ahead-sx*side;
+                int x=block*W+72+i*144+random.nextInt(45)-22;
                 if(i==lane) {
                     if(number%6==0) course.add(new Entity("gift",x,y));
                     else if(number%2==0) course.add(new Entity("ramp",x,y));
@@ -563,20 +550,20 @@ public class Main extends JPanel {
     }
 
     // Keep the skier centered and move everything else in screen coordinates.
-    void pan(double dx,double dy) {
-        cameraX+=dx; cameraY+=dy;
-        panEntities(course,dx,dy); panEntities(foes,dx,dy);
-        panEntities(balls,dx,dy); panEntities(flakes,dx,dy); panEntities(trail,dx,dy);
-    }
-    static void panEntities(ArrayList<Entity> entities,double dx,double dy) {
-        for(Entity entity:entities) { entity.x-=dx; entity.y-=dy; }
+    void pan(double dx) {
+        cameraX+=dx;
+        for(Entity o:course) o.x-=dx;
+        for(Entity f:foes) f.x-=dx;
+        for(Entity b:balls) b.x-=dx;
+        for(Entity p:flakes) p.x-=dx;
+        for(Entity p:trail) p.x-=dx;
     }
     void spawn(int type) {
         boolean boss=type==8;
         int edge=random.nextInt(4);
         Entity f=new Entity(monsters[type], edge==0 ? -40 : edge==1 ? W+40 : 70+random.nextInt(580),
             edge<2 ? 110+random.nextInt(470) : edge==2 ? -40 : H+40);
-        if(boss) { f.x=player+255*SLOPE_X[heading]; f.y=Y+255*SLOPE_Y[heading]; warning=105; }
+        if(boss) { f.x=W/2; f.y=0; warning=105; }
         f.hp=boss ? 12 : type>=6 ? 3 : type==0 || type==3 ? 1 : 2;
         foes.add(f);
         if (boss) audio.effect("boss_appearance");
@@ -641,39 +628,27 @@ public class Main extends JPanel {
         if(boost>0) boost--;
         if(warning>0) warning--;
         if(cooldown>0) cooldown--;
-        if(pendingHeading<0 && turnAt-ticks<=TURN_WARNING)
-            pendingHeading=nextHeading(heading,random.nextInt(7));
-        boolean turned=ticks>=turnAt;
-        if(turned) {
-            heading=pendingHeading; pendingHeading=-1;
-            turnAt=ticks+turnInterval(scroll/10);
-        }
-        double sx=SLOPE_X[heading], sy=SLOPE_Y[heading];
-        int hx=(keys[KeyEvent.VK_RIGHT] || keys['D'] ? 1:0)-(keys[KeyEvent.VK_LEFT] || keys['A'] ? 1:0);
-        int hy=(keys[KeyEvent.VK_DOWN] || keys['S'] ? 1:0)-(keys[KeyEvent.VK_UP] || keys['W'] ? 1:0);
-        double steering=Math.min(speed*.85,3.6*(1+.12*rank(Upgrade.SPEED)))/Math.max(1,Math.hypot(hx,hy));
-        drift=.68*drift+.32*steering*hx;
-        driftY=.68*driftY+.32*steering*hy;
-        int direction=hx+3*hy;
+        int direction=(keys[39] || keys['D'] ? 1:0)-(keys[37] || keys['A'] ? 1:0);
+        drift=drift*.68+direction*2.1*(1+.12*rank(Upgrade.SPEED));
         if(direction!=0 && direction!=lastDirection) audio.effect("ski_swish");
         lastDirection=direction;
-        pan(sx*speed+drift,sy*speed+driftY);
-        trail.removeIf(p->++p.age>=65);
-        Entity track=new Entity("",player-sx*16,Y-sy*16);
-        track.vx=sx; track.vy=sy;
-        trail.add(track);
-        if(turned || scroll>=nextRow) {
-            row(495,nextRow/200+2);
-            nextRow=scroll+200;
+        pan(drift);
+        for(Entity p:trail) p.y-=speed;
+        trail.removeIf(p->p.y<40);
+        trail.add(new Entity("",player,Y-16));
+        if(scroll>=nextRow) {
+            row(H+40,nextRow/200+2);
+            nextRow+=200;
         }
         for(Entity o:course) {
+            o.y-=speed;
             if(o.name.equals("coin")) {
                 if(o.distance(player,Y)<36+16*rank(Upgrade.MAGNET)) {
                     coins++;
                     saveProgress();
                     audio.effect("pickup");
                     burst(o.x,o.y,GOLD);
-                    o.age=1;
+                    o.y=-100;
                 }
                 continue;
             }
@@ -686,13 +661,13 @@ public class Main extends JPanel {
                     audio.effect("speed_boost");
                 } else hurt("crash");
                 burst(o.x,o.y,Color.WHITE);
-                o.age=1;
+                o.y=-100;
                 if(mode==Mode.LOST) return;
             }
         }
-        course.removeIf(o->o.age!=0 || o.distance(player,Y)>=1100);
+        course.removeIf(o->o.y<0);
         if(scroll/10>=nextBoss) { spawn(8); nextBoss+=500; }
-        foes.removeIf(f -> !f.boss() && f.distance(player,Y)>=900);
+        foes.removeIf(f -> !f.boss() && Math.abs(f.x-player)>W);
         if(foes.isEmpty() || (ticks%(65-level*4)==0 && foes.size()<5+level))
             spawn(random.nextInt(Math.min(8,4+level)));
         if(cooldown==0 && aiming) throwBall();
@@ -766,11 +741,11 @@ public class Main extends JPanel {
     void slope(Graphics2D g) {
         g.setPaint(new GradientPaint(0,0,new Color(53,55,63),0,H,new Color(184,185,189)));
         g.fillRect(0,0,W,H);
-        int groundX=(int)Math.round(cameraX), groundY=(int)Math.round(cameraY);
+        int groundX=(int)Math.round(cameraX);
         // Small windblown drifts and debris travel with the snow.
         for(int i=0;i<240;i++) {
             int x=Math.floorMod(i*317-groundX,W+100)-50;
-            int y=Math.floorMod(i*113-groundY,H+100)-50;
+            int y=Math.floorMod(i*113-scroll,H+100)-50;
             if(i<12) {
                 sprite(g,scenery[(i*7)%scenery.length],x,y,42);
             } else {
@@ -780,11 +755,9 @@ public class Main extends JPanel {
             }
         }
         g.setColor(new Color(245,245,245,155));
-        for(Entity p:trail) for(int offset:new int[]{-9,9})
-            g.fillRect((int)(p.x+p.vy*offset),(int)(p.y-p.vx*offset),3,3);
+        for(Entity p:trail) for(int offset:new int[]{-9,9}) g.fillRect((int)p.x+offset,(int)p.y,3,10);
         for(Entity o:course) {
             int x=(int)o.x,y=(int)o.y;
-            if(x<-40 || x>W+40 || y<-40 || y>H+40) continue;
             if(o.name.equals("coin")) {
                 g.setColor(INK); g.fillOval(x-14,y-14,28,28);
                 g.setColor(GOLD); g.fillOval(x-12,y-12,24,24);
@@ -849,7 +822,7 @@ public class Main extends JPanel {
             label(g,"BLACK ICE",364,329,81,RED);
             label(g,"BLACK ICE",360,324,81,Color.WHITE);
             label(g,"A   C O R R U P T E D   C H R I S T M A S",360,359,17,GOLD);
-            label(g,"WASD or arrows to carve    P to pause",360,407,17,Color.WHITE);
+            label(g,"A / D or arrows to carve    P to pause",360,407,17,Color.WHITE);
             label(g,"Aim with the mouse and hold to throw",360,436,17,Color.WHITE);
             label(g,"Collect gold coins to buy upgrades",360,475,18,GOLD);
             label(g,"Dodge red markers. Ramps boost you. Gifts heal.",360,506,16,MINT);
@@ -893,10 +866,9 @@ public class Main extends JPanel {
             g.setColor(boost>0 ? MINT:GOLD); g.setStroke(new BasicStroke(3));
             g.drawOval(x-31,Y-31,62,62);
         }
-        double facing=heading*Math.PI/4+(SLOPE_Y[heading]*drift-SLOPE_X[heading]*driftY)*.034;
-        g.rotate(facing,x,Y);
+        g.rotate(drift*.034,x,Y);
         g.drawImage(art.get("skier"),x-16,Y-23,32,46,null);
-        g.rotate(-facing,x,Y);
+        g.rotate(-drift*.034,x,Y);
         for(Entity b:balls) {
             g.setColor(INK); g.fillOval((int)b.x-8,(int)b.y-8,16,16);
             g.setColor(Color.WHITE); g.fillOval((int)b.x-6,(int)b.y-6,12,12);
@@ -927,11 +899,6 @@ public class Main extends JPanel {
             label(g,"BEST "+best+" m",612,34,17,Color.WHITE);
             g.setColor(INK); g.fillRoundRect(12,60,158,32,10,10);
             label(g,"COINS "+coins,91,82,16,GOLD);
-            g.setColor(INK); g.fillRoundRect(237,60,246,32,10,10);
-            if(pendingHeading>=0)
-                label(g,"TURN "+SLOPE_ARROW[pendingHeading]+" "+SLOPE_NAME[pendingHeading]
-                    +" IN "+((turnAt-ticks+59)/60)+"s",360,82,17,GOLD);
-            else label(g,"SLOPE "+SLOPE_ARROW[heading]+" "+SLOPE_NAME[heading],360,82,17,MINT);
             if(doubleDamage) {
                 g.setColor(INK); g.fillRoundRect(550,60,158,32,10,10);
                 label(g,"2x DAMAGE",629,82,16,MINT);
@@ -977,3 +944,4 @@ public class Main extends JPanel {
         });
     }
 }
+
