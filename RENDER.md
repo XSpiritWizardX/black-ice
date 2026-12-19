@@ -29,6 +29,10 @@ fire. You can also press a target directly. In solo use Pause, Resume or
 Retry. Leave exits either mode. Portrait and landscape are supported.
 Run node test-phone.cjs against the local server with Playwright and
 Chromium installed to check touch controls and layouts. Solo profiles, best runs, coins and upgrades are stored in localStorage.
-Use A/D or arrows to steer, hold click to fire, P to pause, Enter to retry
-and Escape to return. The bonus timer grants double damage for one run.
-Use node test-solo.mjs to smoke test the browser logic without a server.
+Use WASD, arrows, or the left touch stick to steer in eight directions. Hold
+click to fire, P to pause, Enter to retry and Escape to return. Solo always
+starts downhill to the south. The compass shows the current slope and gives
+a 2.5-second warning before each random turn. Turns come sooner as distance grows. The bonus timer grants double damage for one run.
+Use node test-solo.mjs to check solo logic and slope turns without a server.
+For the Swing version, run javac Main.java Arena.java SlopeTest.java and then
+java -ea SlopeTest from the repository root.
