@@ -44,7 +44,10 @@ public class SoloWeaponTest {
         System.out.println("Desktop temporary weapon checks passed");
         assert Main.snowDensity(0)==95 && Main.snowDensity(600)>Main.snowDensity(200)
             && Main.snowDensity(1600)==Main.snowDensity(9999);
-        assert g.nextStorm>=220 && g.nextStorm<=340 && g.stormClock==0;
+        assert g.nextStorm==10_001 && g.stormClock==0;
+        g.scroll=100_000;
+        g.stepWeather();
+        assert g.stormClock==0 : "No warning at exactly 10,000 m";
         g.aiming=false;
         g.scroll=g.nextStorm*10-4;
         g.step();

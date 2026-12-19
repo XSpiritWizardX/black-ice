@@ -195,7 +195,7 @@ function picture(name,px,py,w,h=w){
 const rand=n=>Math.floor(Math.random()*n)
 const weaponFrames=600
 const stormWarning=120, stormLength=210
-const firstStorm=()=>220+rand(121)
+const firstWhiteoutMeter=10_001
 const snowDensity=meters=>95+Math.floor(Math.min(1600,meters)*.13)
 function stepWeather(r){
   if(r.stormClock>0){
@@ -238,7 +238,7 @@ function startSolo(){
   cancelAnimationFrame(frameId)
   if(!selectPlayer()) return
   run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
-    boost:0,shield:0,cool:0,volleys:0,weapon:null,weaponTime:0,stormClock:0,nextStorm:firstStorm(),course:[],foes:[],shots:[],double:profile.bonus}
+    boost:0,shield:0,cool:0,volleys:0,weapon:null,weaponTime:0,stormClock:0,nextStorm:firstWhiteoutMeter,course:[],foes:[],shots:[],double:profile.bonus}
   profile.bonus=false
   save()
   row(555,1); row(755,2); spawn(0)
