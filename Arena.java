@@ -14,7 +14,7 @@ final class Arena {
     static final int DOWNHILL=5, TREE=0, ROCK=1, COIN=2, HEAL=3, SHIELD=4, RAPID=5, DOUBLE=6, BOOST=7;
     static final String[] TRAIL_MARK={"","","$","+","S","R","2x",">>"};
     static boolean cooperative(int mode) { return mode==0 || mode==DOWNHILL; }
-    int nextCourseRow=180, nextRally=250, nextHunter=100, nextDownhillBoss=500, rowNumber;
+    int nextCourseRow=180, nextRally=250, nextHunter=160, nextDownhillBoss=500, rowNumber;
     final Main game;
     final boolean host;
     final ServerSocket listener;
@@ -379,7 +379,9 @@ final class Arena {
 
     void addCourseRow(World w,int y) {
         int safe=rng.nextInt(6), row=++rowNumber;
-        int hazards=w.scroll>=4500?3:2;
+        int meters=w.scroll/10;
+        // Give the team a clear opening, then add hazards without crowding the pickup lane.
+        int hazards=meters<40?0:meters<200?1:meters<650?2:3;
         // Keep the pickup lane clear; stagger hazards with at least two open lanes.
         for(int i=1;i<=hazards;i++) {
             int lane=(safe+i*2-((i==3)?1:0))%6;
@@ -405,7 +407,8 @@ final class Arena {
         if(w.rapid>0) w.rapid--;
         if(w.damage>0) w.damage--;
         if(w.rally>0) w.rally--;
-        int speed=4+Math.min(2,w.scroll/4000)+(w.boost>0?3:0);
+        int meters=w.scroll/10;
+        int speed=(meters<75?3:meters<250?4:meters<550?5:6)+(w.boost>0?3:0);
         if(w.boost>0) w.boost--;
         w.scroll+=speed;
         if(w.scroll>=nextCourseRow) {
@@ -430,14 +433,14 @@ final class Arena {
         }
         w.course.removeIf(item->item.y<65 || item.hp==0);
         if(w.scroll/10>=nextHunter && w.monsters.size()<16) {
-            nextHunter=w.scroll/10+Math.max(21,40-w.scroll/2000);
+            nextHunter=w.scroll/10+Math.max(21,58-(w.scroll/10-160)/15);
             w.monsters.add(new Body(40+rng.nextInt(640),rng.nextBoolean()?70:690,2,2));
         }
         if(w.scroll/10>=nextDownhillBoss) {
             nextDownhillBoss+=500;
             w.monsters.add(new Body(360,681,BOSS,12+3*count(w)));
         }
-        chase(w,Math.min(3.7,1.55+w.scroll/6500.0));
+        chase(w,Math.min(3.7,1.25+w.scroll/6300.0));
         if(w.scroll/10>=nextRally && java.util.Arrays.stream(w.skiers).anyMatch(b->b!=null && b.hp>0)) {
             nextRally+=250;
             w.rally=150; w.coins+=3;
