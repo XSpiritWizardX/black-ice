@@ -80,7 +80,7 @@ canvas{display:block;width:min(100vw,94.74dvh,720px);cursor:crosshair;touch-acti
 <button id="multi">Multiplayer</button>
 <button id="solo">Solo descent</button>
 <button id="shop">Upgrade shop</button>
-<button id="reward">Watch simulated ad</button>
+<button id="reward" hidden>Watch an ad for double damage on your next Solo run</button>
 </section>
 <section id="panel" hidden></section>
 <section id="options" class="dialog" hidden>
@@ -112,6 +112,8 @@ canvas{display:block;width:min(100vw,94.74dvh,720px);cursor:crosshair;touch-acti
   <div class="pad"><div id="aim" class="stick"><i></i></div>AIM + FIRE</div>
 </div>
 </div>
+<script src="/ad-config.js"></script>
+<script src="/ads.js"></script>
 <script src="/game.js"></script>
 <script src="/solo.js"></script>
 </html>

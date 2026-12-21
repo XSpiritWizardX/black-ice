@@ -62,3 +62,27 @@ whole team. Every 250 meters, surviving to a checkpoint brings back fallen
 connected skiers and earns the team three coins. The Devourer arrives every
 500 meters. The run ends if everyone goes down. Team coins are a match
 score and don't affect Solo saves or upgrades.
+
+### Optional Google rewarded ads (browser Solo)
+
+Black Ice uses [AdSense H5 Games Ads](https://support.google.com/adsense/answer/1705831)
+for the browser, not the native AdMob SDK. The main menu can offer an optional ad
+for double damage on the next Solo run. Only Google's completed-view callback
+grants it. No ad placements are called in a run or in multiplayer.
+
+- Ads are off by default. Set `BLACK_ICE_GOOGLE_ADS_MODE=test` and
+  `BLACK_ICE_GOOGLE_PUBLISHER=ca-pub-…` in a local or staging environment to
+  use [Google test ads](https://developers.google.com/ad-placement/docs/test).
+  Do not interact with live ads when testing.
+- For site verification, set the publisher ID and leave the mode `off`. The
+  server then serves the Google DIRECT line at `/ads.txt` without loading
+  the SDK. Compare it with the line in the AdSense account.
+- Before enabling live ads, obtain H5 Games Ads access and approval for the
+  serving site in AdSense, publish the site's privacy disclosures, and configure
+  Google Privacy & messaging or another compliant consent platform where needed.
+  Review Google's publisher restrictions for the game's horror imagery.
+- Once those prerequisites are in place, set the serving environment to
+  `BLACK_ICE_GOOGLE_ADS_MODE=live` with the approved publisher ID. Set the mode back to
+  `off` to disable the SDK and ad requests.
+- When shipping a native mobile app later, use the appropriate Google Mobile
+  Ads SDK and separate AdMob setup; this web change does not add a native app.

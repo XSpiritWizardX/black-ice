@@ -10,6 +10,7 @@ const ctx=vm.createContext({
   window:{addEventListener:noop},location:{hash:''},performance,
   Audio:class {play(){return Promise.resolve()} pause(){}}, Image:class {},
   setInterval:noop, requestAnimationFrame:noop,cancelAnimationFrame:noop,
+  setTimeout:()=>1,clearTimeout:noop,
   localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}
 })
 const execute=s=>vm.runInContext(s,ctx)
@@ -72,3 +73,49 @@ assert.equal(execute('run.stormClock'),330)
 execute('startSolo()')
 assert(execute('run.scroll===0 && run.stormClock===0'))
 console.log('Solo snowfall and whiteout checks passed')
+
+// Simulate Google's documented callbacks; never request a real ad in this suite.
+execute('exitSolo()')
+assert(el('reward').hidden)
+let placement,shows=0
+ctx.window.blackIceAds={ready:true,reward(p){placement=p;return true}}
+execute('refreshReward()')
+assert(!el('reward').hidden)
+el('reward').onclick()
+let attempt=placement
+attempt.adBreakDone({breakStatus:'noAdPreloaded'})
+assert(!execute('profile.bonus')&&!el('home').hidden)
+assert.match(el('notice').textContent,/No ad available/)
+
+el('reward').onclick()
+attempt=placement
+attempt.beforeReward(()=>{shows++})
+el('panel').items.at(-1).onclick()
+attempt.adViewed()
+assert.equal(shows,0)
+assert(!execute('profile.bonus')&&!el('home').hidden)
+
+el('reward').onclick()
+attempt=placement
+attempt.beforeReward(()=>{shows++;attempt.beforeAd()})
+el('panel').items[0].onclick()
+assert.equal(shows,1)
+assert(execute("adSession.phase==='playing'"))
+execute('startSolo(); back()')
+assert(!execute('soloActive')&&el('home').hidden)
+attempt.adBreakDone({breakStatus:'dismissed'})
+assert(!execute('profile.bonus')&&!el('home').hidden)
+
+el('reward').onclick()
+attempt=placement
+attempt.beforeReward(()=>attempt.beforeAd())
+el('panel').items[0].onclick()
+attempt.adViewed()
+attempt.adBreakDone({breakStatus:'viewed'})
+assert(execute('profile.bonus')&&el('reward').disabled)
+assert.equal(JSON.parse(storage.get('ice.profiles'))[0].bonus,true)
+execute('startSolo()')
+assert(execute('run.double && !profile.bonus'))
+execute('startSolo()')
+assert(!execute('run.double'))
+console.log('Rewarded-ad no-fill, cancel, dismissal, and one-run reward checks passed')

@@ -137,6 +137,12 @@ public class Web {
         }
     }
 
+    static final String googlePublisher = System.getenv().getOrDefault("BLACK_ICE_GOOGLE_PUBLISHER", "");
+    static final String googleAdsMode = System.getenv().getOrDefault("BLACK_ICE_GOOGLE_ADS_MODE", "off");
+    static final boolean googlePublisherConfigured = googlePublisher.matches("ca-pub-[0-9]{16}");
+    static final boolean googleAdsConfigured = googlePublisherConfigured
+        && (googleAdsMode.equals("test") || googleAdsMode.equals("live"));
+
     static void handle(HttpExchange x) {
         try(x) {
             String path=x.getRequestURI().getPath();
@@ -153,7 +159,14 @@ public class Web {
                 try { result=command(body); }
                 catch(IllegalArgumentException | IndexOutOfBoundsException e) { result="Invalid request"; }
                 data=result.getBytes(UTF_8);
-            } else if(path.equals("/") || path.equals("/game.js") || path.equals("/solo.js")) {
+            } else if(path.equals("/ad-config.js")) {
+                type="text/javascript; charset=utf-8";
+                data=(googleAdsConfigured
+                    ? "window.blackIceAdConfig={mode:'"+googleAdsMode+"',client:'"+googlePublisher+"'};"
+                    : "window.blackIceAdConfig={mode:'off'};").getBytes(UTF_8);
+            } else if(path.equals("/ads.txt") && googlePublisherConfigured) {
+                data=("google.com, "+googlePublisher.substring(3)+", DIRECT, f08c47fec0942fa0\n").getBytes(UTF_8);
+            } else if(path.equals("/") || path.equals("/game.js") || path.equals("/solo.js") || path.equals("/ads.js")) {
                 type=path.equals("/")?"text/html; charset=utf-8":"text/javascript";
                 data=Files.readAllBytes(Path.of(path.equals("/")?"web/index.html":"web"+path));
             } else if(sprites.containsKey(path)) {

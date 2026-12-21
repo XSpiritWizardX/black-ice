@@ -8,10 +8,10 @@ function music(name) {
     tracks.src='/audio/music/'+name+'.wav'
     song=name
   }
-  if(!muted && tracks.paused) tracks.play().catch(()=>{})
+  if(!muted && adSession?.phase!=='playing' && tracks.paused) tracks.play().catch(()=>{})
 }
 function sound(name) {
-  if(!muted) new Audio('/audio/sfx/'+name+'.wav').play().catch(()=>{})
+  if(!muted && adSession?.phase!=='playing') new Audio('/audio/sfx/'+name+'.wav').play().catch(()=>{})
 }
 document.addEventListener('pointerdown',()=>music(song||'midnight_on_the_mountain'),{once:true})
 $('sound').onclick=()=>{
@@ -27,7 +27,7 @@ const upgrades=[
   ['Triple shot','',12],['Ice darts','+2 projectile speed',5],
   ['Snow bombs','+20 px splash radius',10],['Frost armor','+0.5s protection after hits',6]
 ]
-let shopPage=-1, adStart=0, preview
+let shopPage=-1, adSession=null, preview
 const bounds={scores:[70,48,330,39],multi:[70,530,580,43],solo:[70,581,280,46],
   shop:[370,581,280,46],reward:[70,636,580,48]}
 for(const [id,rect] of Object.entries(bounds)) place($(id),rect)
@@ -43,7 +43,7 @@ function selectPlayer(){
     return false
   }
   profile=profiles.get(name)||{name,best:0,coins:0,levels:Array(10).fill(0)}
-  $('reward').disabled=!!profile.bonus
+  refreshReward()
   return true
 }
 function save(){
@@ -54,8 +54,17 @@ function save(){
   } catch { $('notice').textContent='Browser storage unavailable. Saves last this session.' }
 }
 
+function refreshReward(){
+  $('reward').hidden=!profile?.bonus&&!window.blackIceAds?.ready
+  $('reward').disabled=!!profile?.bonus
+}
+window.addEventListener('blackice-ads-ready',()=>{
+  refreshReward()
+  if(!soloActive&&!token&&!$('home').hidden) drawTitle()
+})
 function back(){
-  adStart=0
+  if(adSession?.phase==='playing'||adSession?.phase==='starting') return
+  if(adSession) return adSession.finish('')
   shopPage=-1
   panel.hidden=$('options').hidden=$('lobby').hidden=true
   $('home').hidden=false
@@ -113,24 +122,66 @@ function openShop(page){
 }
 $('shop').onclick=()=>openShop(0)
 $('reward').onclick=()=>{
-  if(profile.bonus) return
-  adStart=performance.now()
+  if(soloActive||token||adSession||!selectPlayer()||profile.bonus||!window.blackIceAds?.ready) return
+  const offer={phase:'loading', timer:0}
+  adSession=offer
+  function current(){return adSession===offer}
+  function finish(message){
+    if(!current()) return
+    clearTimeout(offer.timer)
+    const resume=offer.phase==='playing'
+    adSession=null
+    back()
+    if(resume) music(song)
+    $('notice').textContent=message
+  }
+  offer.finish=finish
   $('home').hidden=true
   panel.hidden=false
-  panel.replaceChildren()
-  panelButton([220,634,280,50],'Cancel without reward',back)
-  function advance(){
-    if(!adStart) return
-    if(performance.now()-adStart>=30000){
+  function prompt(show){
+    panel.replaceChildren()
+    if(show) panelButton([220,555,280,50],'Watch ad',()=>{
+      if(!current()||offer.phase!=='confirm') return
+      offer.phase='starting'
+      clearTimeout(offer.timer)
+      offer.timer=setTimeout(()=>finish('No ad available. You can still play.'),12000)
+      prompt()
+      try {show()} catch {finish('No ad available. You can still play.')}
+    })
+    if(offer.phase!=='starting') panelButton([220,634,280,50],'Cancel',()=>finish(''))
+    drawTitle()
+  }
+  offer.timer=setTimeout(()=>finish('No ad available. You can still play.'),12000)
+  prompt()
+  const requested=window.blackIceAds.reward({
+    beforeReward(show){
+      if(!current()||offer.phase!=='loading') return
+      offer.phase='confirm'
+      clearTimeout(offer.timer)
+      offer.timer=setTimeout(()=>finish('Ad offer expired. You can still play.'),30000)
+      prompt(show)
+    },
+    beforeAd(){
+      if(!current()||offer.phase!=='starting') return
+      offer.phase='playing'
+      clearTimeout(offer.timer)
+      offer.timer=setTimeout(()=>finish('Ad ended without a reward.'),180000)
+      panel.replaceChildren()
+      tracks.pause()
+      drawTitle()
+    },
+    adViewed(){
+      if(!current()||offer.phase!=='playing') return
       profile.bonus=true
       save()
-      sound('checkpoint')
-      return back()
-    }
-    drawTitle()
-    requestAnimationFrame(advance)
-  }
-  advance()
+    },
+    adBreakDone(){
+      if(!current()) return
+      finish(profile.bonus?'Double damage is ready for your next Solo run.':
+        offer.phase==='playing'?'No reward. Finish the ad to unlock double damage.':'No ad available. You can still play.')
+    },
+  })
+  if(!requested) finish('No ad available. You can still play.')
 }
 function drawTitle(){
   if(!preview||token) return
@@ -138,18 +189,15 @@ function drawTitle(){
     scene(preview)
     box(0,0,720,760,'#060b1dd6')
     lights(24); lights(718)
-    const main=shopPage<0&&!adStart
+    const main=shopPage<0&&!adSession
     label('COINS  '+profile.coins,main?525:360,74,21,GOLD)
-    if(adStart){
-      const progress=Math.min(1,(performance.now()-adStart)/30000)
-      label('SIMULATED AD',360,144,23,MINT)
-      picture('skier',360+95*Math.sin(progress*30),254,120)
+    if(adSession){
+      label('OPTIONAL REWARDED AD',360,144,23,MINT)
       label('DOUBLE DAMAGE',360,384,45,GOLD)
-      label('Finish to unlock for your next run',360,426,18)
-      box(100,483,520,16,INK)
-      box(100,483,520*progress,16,MINT)
-      label(Math.ceil(30*(1-progress))+' seconds left',360,551,22)
-      drawButton([220,634,280,50],'Cancel without reward',RED,WHITE)
+      label('Finish the ad to unlock this for your next Solo run',360,426,17)
+      if(adSession.phase==='confirm') drawButton([220,555,280,50],'Watch ad',MINT)
+      else label(adSession.phase==='playing'?'Ad in progress':'Checking for an ad…',360,580,18)
+      if(adSession.phase==='loading'||adSession.phase==='confirm') drawButton([220,634,280,50],'Cancel',RED,WHITE)
     } else if(shopPage>=0){
       label('SOLO UPGRADES   '+(shopPage+1)+'/2',360,129,31)
       upgrades.forEach(([name,effect,cost],i)=>{
@@ -178,7 +226,7 @@ function drawTitle(){
       drawButton(bounds.multi,'MULTIPLAYER   /   HOST OR JOIN',WHITE)
       drawButton(bounds.solo,touchUI?'SOLO':'SPACE  /  SOLO',RED,WHITE)
       drawButton(bounds.shop,'UPGRADE SHOP',GOLD)
-      drawButton(bounds.reward,profile.bonus?'READY  /  2x damage next run':'Watch simulated ad (30s)  /  2x damage next run',MINT)
+      if(!$('reward').hidden) drawButton(bounds.reward,profile.bonus?'READY  /  2x damage next run':'WATCH AD  /  2x damage next Solo run',MINT)
     }
   })
 }
@@ -235,6 +283,7 @@ function spawn(type){
 }
 let frameId
 function startSolo(){
+  if(adSession) return
   cancelAnimationFrame(frameId)
   if(!selectPlayer()) return
   run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
