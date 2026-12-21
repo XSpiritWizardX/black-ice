@@ -21,6 +21,8 @@ for(const mode of ['test','live']){
   assert.equal(scripts[0].attrs['data-adbreak-test'],mode==='test'?'on':undefined)
   assert(new URL(scripts[0].src).searchParams.get('client')===client)
   assert.equal(window.blackIceAds.reward({}),false)
+  assert.equal(window.adsbygoogle[0].preloadAdBreaks,'on')
+  assert(!('preloadAd' in window.adsbygoogle[0]))
   window.adsbygoogle[0].onReady()
   assert.deepEqual(events,['blackice-ads-ready'])
   assert.equal(window.blackIceAds.reward({}),true)

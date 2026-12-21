@@ -24,8 +24,7 @@
   if (mode === 'test') sdk.setAttribute('data-adbreak-test', 'on')
   sdk.onerror = () => { ready = false }
   if (queue({
-    preloadAd: 'on',
-    sound: 'off', // Ad experience starts muted. The game audio is paused separately.
+    preloadAdBreaks: 'on',
     onReady: () => {
       ready = true
       window.dispatchEvent(new Event('blackice-ads-ready'))
