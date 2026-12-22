@@ -38,6 +38,26 @@ public class WebAdTest {
             assert js.statusCode()==200 && js.body().contains("preloadAdBreaks");
             assert home.body().contains("/ads.js");
             assert !home.body().contains("<!-- GOOGLE_ADS -->");
+            for(String path:new String[]{"/privacy-policy","/data-policy","/how-to-play","/rules"}) {
+                var page=http.send(HttpRequest.newBuilder(URI.create(url+path)).build(),HttpResponse.BodyHandlers.ofString());
+                assert page.statusCode()==200 : path;
+                assert page.headers().firstValue("Content-Type").orElse("").startsWith("text/html");
+                assert home.body().contains("href=\""+path+"\"");
+                assert page.body().contains("href=\"/\"");
+                assert page.body().contains("dreamgridstudios.agent+support@gmail.com");
+                assert !page.body().contains("pagead/js/adsbygoogle.js");
+                assert !page.body().contains("googlefc");
+                assert !page.body().contains("<!-- GOOGLE_ADS -->");
+                for(String linked:new String[]{"/privacy-policy","/data-policy","/how-to-play","/rules"}) {
+                    assert page.body().contains("href=\""+linked+"\"");
+                }
+            }
+            var policyCss=http.send(HttpRequest.newBuilder(URI.create(url+"/policy.css")).build(),HttpResponse.BodyHandlers.ofString());
+            assert policyCss.statusCode()==200 && policyCss.headers().firstValue("Content-Type").orElse("").startsWith("text/css");
+            var dataJs=http.send(HttpRequest.newBuilder(URI.create(url+"/data-controls.js")).build(),HttpResponse.BodyHandlers.ofString());
+            assert dataJs.statusCode()==200 && dataJs.body().contains("localStorage.removeItem");
+            var unlisted=http.send(HttpRequest.newBuilder(URI.create(url+"/index.html")).build(),HttpResponse.BodyHandlers.ofString());
+            assert unlisted.statusCode()==404;
             if(configured.isEmpty()) {
                 assert ads.statusCode()==404;
                 assert !home.body().contains("googlesyndication.com");

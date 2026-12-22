@@ -123,3 +123,34 @@ WEB_AD_PUB_ID=pub-1234567890123456 WEB_AD_TEST_MODE=true java -ea WebAdTest
 
 Official docs: https://developers.google.com/ad-placement/ and
 https://support.google.com/adsense/answer/9959170.
+
+## Public policies and player help
+
+The menu links to four standalone, ad-free HTML documents at
+`/privacy-policy`, `/data-policy`, `/rules`, and `/how-to-play`.
+The data page offers export and confirmed deletion of the four Black Ice
+local-storage keys only. These pages use no Google advertising or consent
+tags; the in-game Privacy choices link opens Google's published message
+when its API is available and otherwise links to the data controls.
+
+Before enabling real ads, complete the account-side setup:
+1. In AdSense > Privacy & messaging, edit the Black Ice site and add
+   `https://black-ice-c0vv.onrender.com/privacy-policy` as the privacy policy URL.
+   If serving on a custom domain, use that domain's policy URL instead.
+2. Configure and publish Google's European regulations message (EEA, UK,
+   Switzerland) and applicable US state regulations messages. Review
+   Google's certified CMP requirements, applicable age/audience settings,
+   ad technology provider list, and the privacy choices/opt-out links.
+3. Verify the displayed consent experience for the affected regions using
+   Google's preview tools, and complete site and H5 Games Ads review.
+   Confirm the privacy policy matches actual hosting, advertising vendors,
+   contact and retention practices. Publishing pages alone does not
+   establish legal compliance or guarantee that Google will serve an ad.
+
+Privacy support: dreamgridstudios.agent+support@gmail.com.
+Official references: https://support.google.com/adsense/answer/10961370,
+https://support.google.com/adsense/answer/1348695,
+https://developers.google.com/funding-choices/fc-api-docs.
+
+Run `node test-data.mjs` to exercise local save export and deletion without
+contacting any ad service.

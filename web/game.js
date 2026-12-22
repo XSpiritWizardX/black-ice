@@ -121,7 +121,7 @@ window.onkeydown=e=>{
   }
   if(!token){
     if(e.key==='Escape') back()
-    if(e.key===' '&&!e.repeat&&!$('home').hidden&&e.target.tagName!=='BUTTON'){
+    if(e.key===' '&&!e.repeat&&!$('home').hidden&&!['BUTTON','A','INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)){
       e.preventDefault()
       startSolo()
     }
@@ -130,6 +130,17 @@ window.onkeydown=e=>{
   if(e.key==='Enter'&&me===0&&!playing) $('start').click()
   if(e.key==='Escape') return leave()
   if(playing) keys.add(e.key.toLowerCase())
+}
+// Google publishes the actual consent message through Privacy & messaging.
+// When its API is unavailable, the link follows its real data-policy URL.
+const privacyChoices=$('privacyChoices')
+if(privacyChoices) privacyChoices.onclick=e=>{
+  const fc=window.googlefc
+  if(typeof fc?.showRevocationMessage!=='function'||typeof fc.callbackQueue?.push!=='function') return
+  try {
+    fc.callbackQueue.push(()=>fc.showRevocationMessage())
+    e.preventDefault()
+  } catch { /* Keep the ordinary policy link usable. */ }
 }
 window.onkeyup=e=>keys.delete(e.key.toLowerCase())
 const touchUI=window.matchMedia?.('(any-pointer:coarse)').matches

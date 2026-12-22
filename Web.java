@@ -188,7 +188,14 @@ public class Web {
                 if(path.equals("/ad-test")) x.getResponseHeaders().set("X-Robots-Tag","noindex, nofollow");
                 data=Files.readString(Path.of("web/index.html"),UTF_8)
                     .replace("<!-- GOOGLE_ADS -->",adTags(publisher,testMode)).getBytes(UTF_8);
-            } else if(path.equals("/game.js") || path.equals("/solo.js") || path.equals("/ads.js")) {
+            } else if(Set.of("/privacy-policy","/data-policy","/how-to-play","/rules").contains(path)) {
+                // Standalone, crawlable documents; never inject advertising or consent tags.
+                type="text/html; charset=utf-8";
+                data=Files.readAllBytes(Path.of("web"+path+".html"));
+            } else if(path.equals("/policy.css")) {
+                type="text/css; charset=utf-8";
+                data=Files.readAllBytes(Path.of("web/policy.css"));
+            } else if(Set.of("/game.js","/solo.js","/ads.js","/data-controls.js").contains(path)) {
                 type="text/javascript; charset=utf-8";
                 data=Files.readAllBytes(Path.of("web"+path));
             } else if(sprites.containsKey(path)) {
