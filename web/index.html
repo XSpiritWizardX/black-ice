@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Black Ice | A Corrupted Christmas</title>
+<!-- GOOGLE_ADS -->
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0e1426;color:white;font:bold 16px monospace;display:grid;place-items:center;min-height:100dvh;text-align:center}
@@ -73,6 +75,8 @@ canvas{display:block;width:min(100vw,94.74dvh,720px);cursor:crosshair;touch-acti
   #actions button{pointer-events:auto}
 }
 </style>
+</head>
+<body>
 <main id="menu">
 <canvas id="title" width="720" height="760" aria-label="BLACK ICE | A Corrupted Christmas"></canvas>
 <section id="home">
@@ -80,7 +84,7 @@ canvas{display:block;width:min(100vw,94.74dvh,720px);cursor:crosshair;touch-acti
 <button id="multi">Multiplayer</button>
 <button id="solo">Solo descent</button>
 <button id="shop">Upgrade shop</button>
-<button id="reward">Watch simulated ad</button>
+<button id="reward">Watch an ad for double damage</button>
 </section>
 <section id="panel" hidden></section>
 <section id="options" class="dialog" hidden>
@@ -114,4 +118,5 @@ canvas{display:block;width:min(100vw,94.74dvh,720px);cursor:crosshair;touch-acti
 </div>
 <script src="/game.js"></script>
 <script src="/solo.js"></script>
+</body>
 </html>

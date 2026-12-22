@@ -137,6 +137,30 @@ public class Web {
         }
     }
 
+    // Publisher IDs are public identifiers, not API keys. Only permit the
+    // exact AdSense pattern before interpolating it into HTML or ads.txt.
+    static String publisherId(String configured) {
+        if(configured==null) return "";
+        String id=configured.trim();
+        if(id.matches("pub-[0-9]{16}")) id="ca-"+id;
+        return id.matches("ca-pub-[0-9]{16}")?id:"";
+    }
+
+    static boolean adTestMode() {
+        return "true".equalsIgnoreCase(System.getenv("WEB_AD_TEST_MODE"));
+    }
+
+    static String adTags(String publisher,boolean testMode) {
+        if(publisher.isEmpty()) return "<script src=\"/ads.js\"></script>";
+        return "<meta name=\"google-adsense-account\" content=\""+publisher+"\">\n"+
+            "<script>window.blackIceAdsEnabled=true;</script>\n"+
+            "<script src=\"/ads.js\"></script>\n"+
+            "<script async "+
+            (testMode?"data-adbreak-test=\"on\" ":"")+
+            "data-ad-frequency-hint=\"120s\" src=\"https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+
+            publisher+"\" crossorigin=\"anonymous\"></script>";
+    }
+
     static void handle(HttpExchange x) {
         try(x) {
             String path=x.getRequestURI().getPath();
@@ -153,9 +177,18 @@ public class Web {
                 try { result=command(body); }
                 catch(IllegalArgumentException | IndexOutOfBoundsException e) { result="Invalid request"; }
                 data=result.getBytes(UTF_8);
-            } else if(path.equals("/") || path.equals("/game.js") || path.equals("/solo.js")) {
-                type=path.equals("/")?"text/html; charset=utf-8":"text/javascript";
-                data=Files.readAllBytes(Path.of(path.equals("/")?"web/index.html":"web"+path));
+            } else if(path.equals("/ads.txt")) {
+                String publisher=publisherId(System.getenv("WEB_AD_PUB_ID"));
+                if(publisher.isEmpty()) { x.sendResponseHeaders(404,-1); return; }
+                data=("google.com, "+publisher.substring(3)+", DIRECT, f08c47fec0942fa0\n").getBytes(UTF_8);
+            } else if(path.equals("/")) {
+                type="text/html; charset=utf-8";
+                String publisher=publisherId(System.getenv("WEB_AD_PUB_ID"));
+                data=Files.readString(Path.of("web/index.html"),UTF_8)
+                    .replace("<!-- GOOGLE_ADS -->",adTags(publisher,adTestMode())).getBytes(UTF_8);
+            } else if(path.equals("/game.js") || path.equals("/solo.js") || path.equals("/ads.js")) {
+                type="text/javascript; charset=utf-8";
+                data=Files.readAllBytes(Path.of("web"+path));
             } else if(sprites.containsKey(path)) {
                 type="image/png";
                 data=sprites.get(path);

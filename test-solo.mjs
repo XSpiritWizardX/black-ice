@@ -13,7 +13,7 @@ const ctx=vm.createContext({
   localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}
 })
 const execute=s=>vm.runInContext(s,ctx)
-for(const path of ['web/game.js','web/solo.js']) execute(fs.readFileSync(path,'utf8'))
+for(const path of ['web/ads.js','web/game.js','web/solo.js']) execute(fs.readFileSync(path,'utf8'))
 el('solo').onclick()
 execute('run.course=[{name:"coin",x:360,y:309}]; stepSolo(); renderSolo()')
 assert.equal(execute('profile.coins'),1)

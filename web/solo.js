@@ -27,7 +27,7 @@ const upgrades=[
   ['Triple shot','',12],['Ice darts','+2 projectile speed',5],
   ['Snow bombs','+20 px splash radius',10],['Frost armor','+0.5s protection after hits',6]
 ]
-let shopPage=-1, adStart=0, preview
+let shopPage=-1, adAttempt=null, preview
 const bounds={scores:[70,48,330,39],multi:[70,530,580,43],solo:[70,581,280,46],
   shop:[370,581,280,46],reward:[70,636,580,48]}
 for(const [id,rect] of Object.entries(bounds)) place($(id),rect)
@@ -55,7 +55,9 @@ function save(){
 }
 
 function back(){
-  adStart=0
+  if(adAttempt?.phase==='showing'||adAttempt?.phase==='starting') return
+  if(adAttempt) clearTimeout(adAttempt.timer)
+  adAttempt=null
   shopPage=-1
   panel.hidden=$('options').hidden=$('lobby').hidden=true
   $('home').hidden=false
@@ -64,6 +66,7 @@ function back(){
   drawTitle()
 }
 function options(online){
+  if(adAttempt) return
   $('home').hidden=true
   $('options').hidden=false
   $('online').hidden=!online
@@ -93,6 +96,7 @@ function panelButton(rect,text,action,disabled=false){
   return b
 }
 function openShop(page){
+  if(adAttempt) return
   shopPage=page
   $('home').hidden=true
   panel.hidden=false
@@ -112,25 +116,73 @@ function openShop(page){
   drawTitle()
 }
 $('shop').onclick=()=>openShop(0)
+// Rewarded placements are optional. Capture the player and guard callbacks
+// against repeat clicks, cancellation, stale placements and duplicate delivery.
 $('reward').onclick=()=>{
-  if(profile.bonus) return
-  adStart=performance.now()
+  if(profile.bonus||adAttempt||soloActive||token) return
+  if(!googleAds.available()){
+    $('notice').textContent='Ads are unavailable right now. Please try again later.'
+    return
+  }
+  const attempt={player:profile,phase:'waiting',viewed:false,resumeMusic:false}
+  adAttempt=attempt
   $('home').hidden=true
   panel.hidden=false
   panel.replaceChildren()
-  panelButton([220,634,280,50],'Cancel without reward',back)
-  function advance(){
-    if(!adStart) return
-    if(performance.now()-adStart>=30000){
-      profile.bonus=true
-      save()
-      sound('checkpoint')
-      return back()
-    }
-    drawTitle()
-    requestAnimationFrame(advance)
+  const active=()=>adAttempt===attempt
+  const finish=(message)=>{
+    if(!active()) return
+    clearTimeout(attempt.timer)
+    adAttempt=null
+    if(attempt.resumeMusic&&!muted) music(song)
+    back()
+    $('notice').textContent=message
+    if(attempt.viewed) sound('checkpoint')
   }
-  advance()
+  const unavailable=()=>finish('No ad available. Try again later.')
+  const waiting=()=>{clearTimeout(attempt.timer);attempt.timer=setTimeout(unavailable,10000)}
+  panelButton([220,634,280,50],'Cancel',back)
+  drawTitle()
+  waiting()
+  const requested=googleAds.request({
+    type:'reward',name:'double-damage-next-run',
+    beforeReward:showAd=>{
+      if(!active()||attempt.phase!=='waiting') return
+      clearTimeout(attempt.timer)
+      attempt.phase='prompt'
+      panel.replaceChildren()
+      panelButton([100,550,520,50],'Watch ad for 2x damage',()=>{
+        if(!active()||attempt.phase!=='prompt') return
+        attempt.phase='starting'
+        panel.replaceChildren()
+        drawTitle()
+        waiting()
+        try { showAd() } catch { unavailable() }
+      })
+      panelButton([220,634,280,50],'Cancel',back)
+      drawTitle()
+    },
+    beforeAd:()=>{
+      if(!active()||attempt.phase!=='starting') return
+      clearTimeout(attempt.timer)
+      attempt.phase='showing'
+      attempt.resumeMusic=!tracks.paused
+      tracks.pause()
+      clearControls()
+      drawTitle()
+    },
+    adViewed:()=>{
+      if(!active()||attempt.phase!=='showing'||attempt.viewed) return
+      attempt.viewed=true
+      attempt.player.bonus=true
+      save()
+    },
+    adDismissed:()=>{},
+    // adBreakDone is also called on no-fill and failure, not only after ads.
+    adBreakDone:info=>finish(attempt.viewed?'Double damage is ready for your next solo run.'
+      :info?.breakStatus==='dismissed'?'Ad skipped. No reward earned.':'No ad available. Try again later.')
+  })
+  if(!requested) unavailable()
 }
 function drawTitle(){
   if(!preview||token) return
@@ -138,18 +190,20 @@ function drawTitle(){
     scene(preview)
     box(0,0,720,760,'#060b1dd6')
     lights(24); lights(718)
-    const main=shopPage<0&&!adStart
+    const main=shopPage<0&&!adAttempt
     label('COINS  '+profile.coins,main?525:360,74,21,GOLD)
-    if(adStart){
-      const progress=Math.min(1,(performance.now()-adStart)/30000)
-      label('SIMULATED AD',360,144,23,MINT)
-      picture('skier',360+95*Math.sin(progress*30),254,120)
+    if(adAttempt){
+      label('REWARDED AD',360,144,23,MINT)
+      picture('skier',360,254,120)
       label('DOUBLE DAMAGE',360,384,45,GOLD)
-      label('Finish to unlock for your next run',360,426,18)
-      box(100,483,520,16,INK)
-      box(100,483,520*progress,16,MINT)
-      label(Math.ceil(30*(1-progress))+' seconds left',360,551,22)
-      drawButton([220,634,280,50],'Cancel without reward',RED,WHITE)
+      label('Watch a full ad to unlock for your next run',360,426,17)
+      if(adAttempt.phase==='prompt'){
+        drawButton([100,550,520,50],'WATCH AD  /  2x DAMAGE',MINT)
+        drawButton([220,634,280,50],'CANCEL',GOLD)
+      } else {
+        label(adAttempt.phase==='waiting'?'Checking for an ad...':'Advertisement',360,550,22)
+        if(adAttempt.phase==='waiting') drawButton([220,634,280,50],'CANCEL',GOLD)
+      }
     } else if(shopPage>=0){
       label('SOLO UPGRADES   '+(shopPage+1)+'/2',360,129,31)
       upgrades.forEach(([name,effect,cost],i)=>{
@@ -178,7 +232,7 @@ function drawTitle(){
       drawButton(bounds.multi,'MULTIPLAYER   /   HOST OR JOIN',WHITE)
       drawButton(bounds.solo,touchUI?'SOLO':'SPACE  /  SOLO',RED,WHITE)
       drawButton(bounds.shop,'UPGRADE SHOP',GOLD)
-      drawButton(bounds.reward,profile.bonus?'READY  /  2x damage next run':'Watch simulated ad (30s)  /  2x damage next run',MINT)
+      drawButton(bounds.reward,profile.bonus?'READY  /  2x damage next run':'WATCH AD  /  2x damage next run',MINT)
     }
   })
 }
@@ -235,6 +289,7 @@ function spawn(type){
 }
 let frameId
 function startSolo(){
+  if(adAttempt) return
   cancelAnimationFrame(frameId)
   if(!selectPlayer()) return
   run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,

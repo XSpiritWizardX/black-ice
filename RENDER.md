@@ -30,7 +30,7 @@ Retry. Leave exits either mode. Portrait and landscape are supported.
 Run node test-phone.cjs against the local server with Playwright and
 Chromium installed to check touch controls and layouts. Solo profiles, best runs, coins and upgrades are stored in localStorage.
 Use A/D or arrows to steer, hold click to fire, P to pause, Enter to retry
-and Escape to return. The bonus timer grants double damage for one run.
+and Escape to return. A completed rewarded ad grants double damage for one solo run.
 Use node test-solo.mjs to smoke test the browser logic without a server.
 
 ## Solo weapon pickups
@@ -62,3 +62,47 @@ whole team. Every 250 meters, surviving to a checkpoint brings back fallen
 connected skiers and earns the team three coins. The Devourer arrives every
 500 meters. The run ends if everyone goes down. Team coins are a match
 score and don't affect Solo saves or upgrades.
+
+## Google H5 Games Ads (browser version)
+
+The Render service reads `WEB_AD_PUB_ID` at runtime. Accept either
+`pub-1234567890123456` or `ca-pub-1234567890123456` (replace with your actual
+16-digit publisher ID). An absent or invalid ID leaves ads disabled; it
+never inserts a placeholder ID. No rebuild of the Docker image is needed
+when this variable changes, but Render must restart the service.
+
+1. Add the publisher ID to Render > Black Ice > Environment.
+2. In Google AdSense, add the actual live site, complete site verification,
+   and obtain H5 Games Ads access. The HTML contains the AdSense verification
+   meta tag and `/ads.txt` is automatically generated using the publisher ID.
+   If you host under someone else's root domain, follow Google's subdomain
+   ads.txt requirements or use a verified custom domain.
+3. Configure the applicable privacy/consent settings in AdSense (including
+   a Google-certified CMP where required), and publish a suitable privacy
+   policy before serving real ads.
+4. For development, set `WEB_AD_TEST_MODE=true` in Render and redeploy/restart,
+   or run locally with this environment variable and your publisher ID.
+   Google will use its official H5 test ads. Remove the flag or set it to
+   `false` to allow live ad requests once the site and product are approved.
+   Never click your live ads to test them.
+5. On the live game, open the menu and select **Watch ad / 2x damage next run**.
+   If an ad is available, confirm the reward prompt. Only Google's adViewed
+   callback can grant the one-run bonus. Dismissal, no-fill, initialization
+   failure, and ad blockers do not award anything or block normal play.
+
+Google's H5 product manages ad availability and frequency; even approved
+sites will not receive an ad for every placement. Ads are opted into at
+the solo title screen, not during play or multiplayer. The desktop Swing
+version does not request real web ads. Its existing demo is separate.
+
+Local integration checks (without contacting Google):
+```sh
+node test-solo.mjs
+node test-ads.mjs
+javac Main.java Arena.java Web.java WebAdTest.java
+java -ea WebAdTest
+WEB_AD_PUB_ID=pub-1234567890123456 WEB_AD_TEST_MODE=true java -ea WebAdTest
+```
+
+Official docs: https://developers.google.com/ad-placement/ and
+https://support.google.com/adsense/answer/9959170.
