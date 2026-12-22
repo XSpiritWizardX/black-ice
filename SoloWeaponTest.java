@@ -74,5 +74,29 @@ public class SoloWeaponTest {
         g.reset();
         assert g.scroll==0 && g.stormClock==0;
         System.out.println("Desktop snowfall and whiteout checks passed");
+
+        // Starter remains equipped without a power-up, while pickups override it.
+        assert new Main.Profile("Legacy",0,0,new int[g.levels.length]).starter().equals(Main.SNOW);
+        g.starter=Main.SCATTER;
+        g.reset(); g.aiming=false;
+        g.mouseX=360; g.mouseY=650;
+        g.throwBall();
+        assert g.balls.size()==3 && g.balls.stream().allMatch(b->Main.SCATTER.equals(b.name));
+        assert g.cooldown==20;
+        assert g.balls.get(0).vx>0 && Math.abs(g.balls.get(1).vx)<.001 && g.balls.get(2).vx<0;
+        g.balls.forEach(b->b.age=Main.SCATTER_LIFETIME);
+        g.step();assert g.balls.isEmpty();
+        g.levels[Main.Upgrade.TRIPLE.ordinal()]=1;
+        g.volleys=0;g.throwBall();assert g.balls.size()==5;
+        g.balls.clear();g.weapon=Main.LANCE;g.weaponTime=600;g.throwBall();
+        assert g.balls.size()==1 && Main.LANCE.equals(g.balls.getFirst().name);
+        g.balls.clear();g.weaponTime=1;g.aiming=true;g.cooldown=0;g.step();
+        assert g.weapon==null && Main.SCATTER.equals(g.starter) && g.balls.size()==3;
+        g.aiming=false;g.balls.clear();g.doubleDamage=true;
+        g.foes.clear();g.foes.add(foe(360));g.balls.add(shot(Main.SCATTER,0));g.step();
+        assert g.foes.getFirst().hp==3;
+        g.starter=Main.SNOW;g.levels[Main.Upgrade.TRIPLE.ordinal()]=0;g.reset();g.throwBall();
+        assert g.balls.size()==1 && Main.SNOW.equals(g.balls.getFirst().name) && g.cooldown==11;
+        System.out.println("Desktop starting weapon and scattergun checks passed");
     }
 }

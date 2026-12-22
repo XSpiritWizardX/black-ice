@@ -29,7 +29,10 @@ public class Main extends JPanel {
     enum Mode { TITLE, RUN, PAUSE, LOST }
     Mode mode = Mode.TITLE;
 
-    static final String LANCE="lance", FROST="frost";
+    static final String LANCE="lance", FROST="frost", SCATTER="scatter", SNOW="snow";
+    static final Color SCATTER_BLUE=new Color(142,230,255);
+    static final int SCATTER_LIFETIME=15;
+    String starter=SNOW;
     static final Color ICE_BLUE=new Color(183,215,255);
     String weapon;
     int weaponTime;
@@ -71,7 +74,7 @@ public class Main extends JPanel {
     enum Upgrade {
         SPEED("Ski speed", "+12% turning speed", 5),
         SLOW("Deep freeze", "-6% monster speed", 8),
-        POWER("Heavy snow", "+1 snowball damage", 12),
+        POWER("Heavy snow", "+1 projectile damage", 12),
         FIRE("Rapid fire", "-1 frame between shots", 7),
         MAGNET("Coin magnet", "+16 px pickup range", 4),
         HEALTH("Extra health", "+1 starting and maximum life", 100),
@@ -91,8 +94,9 @@ public class Main extends JPanel {
     static final Path SAVE_FILE=(Files.isDirectory(Path.of("final_project/images"))
             ? Path.of("final_project") : Path.of(".")).resolve("players.txt");
     static final String HEADER="# Leaderboard by best distance (meters), highest first. * marks the active player.\n"
-            + "# Active|Player|BestMeters|Coins|SkiSpeed|DeepFreeze|HeavySnow|RapidFire|CoinMagnet|Health|TripleShot|IceDarts|SnowBombs|FrostArmor\n";
-    record Profile(String name,int best,int coins,int[] levels) {
+            + "# Active|Player|BestMeters|Coins|SkiSpeed|DeepFreeze|HeavySnow|RapidFire|CoinMagnet|Health|TripleShot|IceDarts|SnowBombs|FrostArmor|Starter\n";
+    record Profile(String name,int best,int coins,int[] levels,String starter) {
+        Profile(String name,int best,int coins,int[] levels) { this(name,best,coins,levels,SNOW); }
         public String toString() { return name+"    "+best+" m    "+coins+" coins"; }
     }
     final ArrayList<Profile> players=new ArrayList<>();
@@ -118,6 +122,7 @@ public class Main extends JPanel {
         coins=profile.coins;
         best=profile.best;
         System.arraycopy(profile.levels,0,levels,0,levels.length);
+        starter=SCATTER.equals(profile.starter)?SCATTER:SNOW;
     }
 
     void loadProgress() {
@@ -126,15 +131,17 @@ public class Main extends JPanel {
             if(Files.exists(SAVE_FILE)) for(String line:Files.readAllLines(SAVE_FILE)) {
                 if(line.isBlank() || line.startsWith("#")) continue;
                 String[] fields=line.split("[|]",-1);
-                if((fields.length!=9 && fields.length!=4+levels.length) || !validName(fields[1])
+                if((fields.length!=9 && fields.length!=4+levels.length && fields.length!=5+levels.length) || !validName(fields[1])
                         || players.stream().anyMatch(p->p.name.equalsIgnoreCase(fields[1])))
                     throw new IOException("Invalid player row");
                 int[] ranks=new int[levels.length];
-                for(int i=0;i<fields.length-4;i++) {
+                for(int i=0;i<Math.min(levels.length,fields.length-4);i++) {
                     ranks[i]=Integer.parseInt(fields[4+i]);
                     if(ranks[i]<0 || ranks[i]>MAX_LEVEL) throw new IOException("Invalid upgrade");
                 }
-                Profile profile=new Profile(fields[1],Integer.parseInt(fields[2]),Integer.parseInt(fields[3]),ranks);
+                String selected=fields.length==5+levels.length?fields[4+levels.length]:SNOW;
+                if(!SNOW.equals(selected) && !SCATTER.equals(selected)) throw new IOException("Invalid starter");
+                Profile profile=new Profile(fields[1],Integer.parseInt(fields[2]),Integer.parseInt(fields[3]),ranks,selected);
                 if(profile.best<0 || profile.coins<0) throw new IOException("Negative player value");
                 players.add(profile);
                 if(fields[0].equals("*")) active=profile;
@@ -161,7 +168,7 @@ public class Main extends JPanel {
     void saveProgress() {
         if(invalidFile) return;
         players.removeIf(p->p.name.equals(username));
-        players.add(new Profile(username,best,coins,levels.clone()));
+        players.add(new Profile(username,best,coins,levels.clone(),starter));
         players.sort(java.util.Comparator.comparingInt(Profile::best).reversed()
                 .thenComparing(Profile::name,String.CASE_INSENSITIVE_ORDER));
         StringBuilder data=new StringBuilder(HEADER);
@@ -169,7 +176,7 @@ public class Main extends JPanel {
             data.append(p.name.equals(username)?"*|":"-|").append(p.name).append('|')
                 .append(p.best).append('|').append(p.coins);
             for(int rank:p.levels) data.append('|').append(rank);
-            data.append('\n');
+            data.append('|').append(p.starter).append('\n');
         }
         try {
             Path temp=Files.createTempFile(SAVE_FILE.getParent(),"players-", ".tmp");
@@ -233,6 +240,7 @@ public class Main extends JPanel {
         STORE=new Rectangle(370,581,280,46), AD=new Rectangle(70,636,580,48),
         BACK=new Rectangle(220,634,280,50), MENU=new Rectangle(220,475,280,48);
 
+    static final Rectangle START_SNOW=new Rectangle(70,474,280,46), START_SCATTER=new Rectangle(370,474,280,46);
     static final Rectangle PAGE=new Rectangle(385,634,270,50), SHOP_BACK=new Rectangle(65,634,270,50);
     Rectangle buyButton(Upgrade u) { return new Rectangle(484,166+(u.ordinal()%5)*88,156,54); }
 
@@ -257,6 +265,9 @@ public class Main extends JPanel {
         else if(MULTI.contains(x,y)) {
             arena=Arena.choose(this);
             requestFocusInWindow();
+        }
+        else if(START_SNOW.contains(x,y) || START_SCATTER.contains(x,y)) {
+            starter=START_SCATTER.contains(x,y)?SCATTER:SNOW; saveProgress();
         }
         else if(PLAY.contains(x,y)) startRun();
         else if(STORE.contains(x,y)) { shop=true; shopPage=0; }
@@ -613,18 +624,22 @@ public class Main extends JPanel {
         if (scale <= 0) return;
         double dx = (mouseX - getWidth()/2.0)/scale + W/2.0 - player;
         double dy = (mouseY - getHeight()/2.0)/scale + H/2.0 - Y;
-        int spread=weapon==null && rank(Upgrade.TRIPLE)>0 && volleys%tripleInterval()==0 ? 1 : 0;
+        String kind=weapon!=null?weapon:starter;
+        int triple=weapon==null && rank(Upgrade.TRIPLE)>0 && volleys%tripleInterval()==0 ? 1 : 0;
+        int spread=SCATTER.equals(kind)?1+triple:triple;
         if(weapon==null) volleys++;
-        double speed=(LANCE.equals(weapon)?24:FROST.equals(weapon)?12:14)+2*rank(Upgrade.VELOCITY);
+        double speed=(LANCE.equals(kind)?24:FROST.equals(kind)?12:SCATTER.equals(kind)?19:14)+2*rank(Upgrade.VELOCITY);
         for(int i=-spread;i<=spread;i++) {
-            double angle=Math.atan2(dy,dx)+i*.24;
-            Entity b=new Entity(weapon==null?"snow":weapon,player,Y);
-            if(LANCE.equals(weapon)) b.pierced=new java.util.HashSet<>();
+            double angle=Math.atan2(dy,dx)+i*(SCATTER.equals(kind)?.30:.24);
+            Entity b=new Entity(kind,player,Y);
+            if(LANCE.equals(kind)) b.pierced=new java.util.HashSet<>();
             b.vx=speed*Math.cos(angle);
             b.vy=speed*Math.sin(angle);
             balls.add(b);
         }
-        cooldown=FROST.equals(weapon)?22:LANCE.equals(weapon)?14:boost>0 ? 5-rank(Upgrade.FIRE)/2 : 11-rank(Upgrade.FIRE);
+        cooldown=FROST.equals(kind)?22:LANCE.equals(kind)?14:SCATTER.equals(kind)?
+            (boost>0?10-rank(Upgrade.FIRE)/2:20-rank(Upgrade.FIRE)):
+            (boost>0?5-rank(Upgrade.FIRE)/2:11-rank(Upgrade.FIRE));
     }
 
     void hurt(String sound) {
@@ -749,7 +764,7 @@ public class Main extends JPanel {
                 break;
             }
         }
-        balls.removeIf(b->++b.age>65);
+        balls.removeIf(b->++b.age>(SCATTER.equals(b.name)?SCATTER_LIFETIME:65));
         foes.removeIf(f->f.hp<=0);
         for(Entity f:foes) {
             double slow=1-.06*rank(Upgrade.SLOW);
@@ -845,6 +860,15 @@ public class Main extends JPanel {
         label(g,text,rect.x+rect.width/2,rect.y+rect.height/2+6,17,ink);
     }
 
+    void starterButton(Graphics2D g,Rectangle r,String name,String detail,String id,Color accent) {
+        boolean selected=id.equals(starter);
+        g.setColor(selected?MINT:new Color(28,51,75)); g.fillRoundRect(r.x,r.y,r.width,r.height,14,14);
+        if(!selected) {
+            g.setColor(INK); g.fillRoundRect(r.x+2,r.y+2,r.width-4,r.height-4,12,12);
+        }
+        label(g,(selected?"*  ":"")+name,r.x+r.width/2,r.y+18,16,selected?INK:accent);
+        label(g,detail,r.x+r.width/2,r.y+35,13,selected?INK:new Color(179,202,220));
+    }
     void drawMenu(Graphics2D g) {
         if(!shop && adStart==0) {
             button(g,USERS,"Leaderboard / "+username,MINT,INK);
@@ -871,7 +895,7 @@ public class Main extends JPanel {
                 String effect=u.effect;
                 if(u==Upgrade.TRIPLE) {
                     int interval=Math.max(1,tripleInterval()-1);
-                    effect=interval==1?"Three-way volley every shot":"Three-way volley every "+interval+" shots";
+                    effect=(SCATTER.equals(starter)?"Extra 2 shards every ":"Three-way volley every ")+(interval==1?"shot":interval+" shots");
                 }
                 label(g,effect,257,y+46,16,MINT);
                 boolean max=rank(u)>=MAX_LEVEL;
@@ -888,8 +912,9 @@ public class Main extends JPanel {
             label(g,"A   C O R R U P T E D   C H R I S T M A S",360,359,17,GOLD);
             label(g,"A / D or arrows to carve    P to pause",360,407,17,Color.WHITE);
             label(g,"Aim with the mouse and hold to throw",360,436,17,Color.WHITE);
-            label(g,"Collect gold coins to buy upgrades",360,475,18,GOLD);
-            label(g,"Dodge red markers. Ramps boost you. Gifts heal.",360,506,16,MINT);
+            label(g,"STARTING WEAPON  /  SELECT FOR SOLO",360,459,14,GOLD);
+            starterButton(g,START_SNOW,"SNOWBALL","Balanced range",SNOW,Color.WHITE);
+            starterButton(g,START_SCATTER,"ICE SCATTERGUN","3 short-range shards",SCATTER,SCATTER_BLUE);
             button(g,MULTI,"MULTIPLAYER   /   HOST OR JOIN",Color.WHITE,INK);
             button(g,PLAY,"SPACE  /  SOLO",RED,Color.WHITE);
             button(g,STORE,"UPGRADE SHOP",GOLD,INK);
@@ -938,7 +963,15 @@ public class Main extends JPanel {
         g.drawImage(art.get("skier"),x-16,Y-23,32,46,null);
         g.rotate(-drift*.034,x,Y);
         for(Entity b:balls) {
-            if(LANCE.equals(b.name)) {
+            if(SCATTER.equals(b.name)) {
+                Graphics2D shard=(Graphics2D)g.create();
+                shard.translate(b.x,b.y); shard.rotate(Math.atan2(b.vy,b.vx));
+                Polygon crystal=new Polygon(new int[]{11,-6,-10,-6},new int[]{0,-5,0,5},4);
+                shard.setColor(SCATTER_BLUE); shard.fillPolygon(crystal);
+                shard.setColor(INK); shard.setStroke(new BasicStroke(1.5f)); shard.drawPolygon(crystal);
+                shard.setColor(Color.WHITE); shard.fillRect(-5,-1,12,2);
+                shard.dispose();
+            } else if(LANCE.equals(b.name)) {
                 Graphics2D bolt=(Graphics2D)g.create();
                 bolt.translate(b.x,b.y); bolt.rotate(Math.atan2(b.vy,b.vx));
                 bolt.setColor(MINT); bolt.fillRoundRect(-13,-3,24,6,5,5);
@@ -986,10 +1019,10 @@ public class Main extends JPanel {
             label(g,"BEST "+best+" m",612,34,17,Color.WHITE);
             g.setColor(INK); g.fillRoundRect(12,60,158,32,10,10);
             label(g,"COINS "+coins,91,82,16,GOLD);
-            if(weapon!=null) {
-                g.setColor(INK); g.fillRoundRect(234,60,252,32,10,10);
+            g.setColor(INK); g.fillRoundRect(234,60,252,32,10,10);
+            if(weapon!=null)
                 label(g,(LANCE.equals(weapon)?"ICE LANCE":"FROST BOMB")+"  "+((weaponTime+59)/60)+"s",360,82,16,weaponColor(weapon));
-            }
+            else label(g,SCATTER.equals(starter)?"ICE SCATTERGUN":"SNOWBALL",360,82,16,SCATTER.equals(starter)?SCATTER_BLUE:Color.WHITE);
             if(doubleDamage) {
                 g.setColor(INK); g.fillRoundRect(550,60,158,32,10,10);
                 label(g,"2x DAMAGE",629,82,16,MINT);

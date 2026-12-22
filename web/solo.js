@@ -22,13 +22,14 @@ $('sound').onclick=()=>{
 }
 const upgrades=[
   ['Ski speed','+12% turning speed',5],['Deep freeze','-6% monster speed',8],
-  ['Heavy snow','+1 snowball damage',12],['Rapid fire','-1 frame between shots',7],
+  ['Heavy snow','+1 projectile damage',12],['Rapid fire','-1 frame between shots',7],
   ['Coin magnet','+16 px pickup range',4],['Extra health','+1 starting and maximum life',100],
   ['Triple shot','',12],['Ice darts','+2 projectile speed',5],
   ['Snow bombs','+20 px splash radius',10],['Frost armor','+0.5s protection after hits',6]
 ]
 let shopPage=-1, adAttempt=null, preview
-const bounds={scores:[70,48,330,39],multi:[70,530,580,43],solo:[70,581,280,46],
+const starters={snow:{name:'SNOWBALL',detail:'Balanced range',color:WHITE},scatter:{name:'ICE SCATTERGUN',detail:'3 short-range shards',color:'#8ee6ff'}}
+const bounds={scores:[70,48,330,39],starterSnow:[70,474,280,46],starterScatter:[370,474,280,46],multi:[70,530,580,43],solo:[70,581,280,46],
   shop:[370,581,280,46],reward:[70,636,580,48]}
 for(const [id,rect] of Object.entries(bounds)) place($(id),rect)
 const profiles=new Map()
@@ -44,9 +45,24 @@ function selectPlayer(){
     return false
   }
   profile=profiles.get(name)||{name,best:0,coins:0,levels:Array(10).fill(0)}
+  if(!Object.hasOwn(starters,profile.starter)) profile.starter='snow'
+  updateStarterButtons()
   $('reward').disabled=!!profile.bonus
   return true
 }
+function updateStarterButtons(){
+  $('starterSnow').setAttribute?.('aria-pressed',String(profile.starter==='snow'))
+  $('starterScatter').setAttribute?.('aria-pressed',String(profile.starter==='scatter'))
+}
+function chooseStarter(name){
+  if(soloActive||token||adAttempt||!Object.hasOwn(starters,name)) return
+  profile.starter=name
+  updateStarterButtons()
+  save()
+  drawTitle()
+}
+$('starterSnow').onclick=()=>chooseStarter('snow')
+$('starterScatter').onclick=()=>chooseStarter('scatter')
 function save(){
   profiles.set(profile.name,profile)
   try {
@@ -225,7 +241,7 @@ function drawTitle(){
         const y=166+(i%5)*88,rank=profile.levels[i],price=cost*2**rank
         box(60,y-10,600,74,INK,7)
         label(name+'   '+rank+'/5',257,y+18,21)
-        if(i===6) effect='Three-way volley every '+(rank>=4?'shot':(5-rank)+' shots')
+        if(i===6) effect=profile.starter==='scatter'?'Extra 2 shards every '+(rank>=4?'shot':(5-rank)+' shots'):'Three-way volley every '+(rank>=4?'shot':(5-rank)+' shots')
         label(effect,257,y+46,16,MINT)
         drawButton([484,y,156,54],rank===5?'MAX':price+' coins',rank===5?MINT:profile.coins>=price?GOLD:'#808080')
       })
@@ -241,8 +257,14 @@ function drawTitle(){
       label('A   C O R R U P T E D   C H R I S T M A S',360,359,17,GOLD)
       label(touchUI?'Drag the left stick to carve':'A / D or arrows to carve    P to pause',360,407,17)
       label(touchUI?'Aim with the right stick or touch a target':'Aim with the mouse and hold to throw',360,436,17)
-      label('Collect gold coins to buy upgrades',360,475,18,GOLD)
-      label('Dodge red markers. Ramps boost you. Gifts heal.',360,506,16,MINT)
+      label('STARTING WEAPON  /  SELECT FOR SOLO',360,459,14,GOLD)
+      for(const [name,id] of [['snow','starterSnow'],['scatter','starterScatter']]){
+        const [x,y,w,h]=bounds[id],selected=profile.starter===name
+        box(x,y,w,h,selected?MINT:'#1c334b',7)
+        if(!selected) box(x+2,y+2,w-4,h-4,INK,6)
+        label((selected?'✓  ':'')+starters[name].name,x+w/2,y+18,16,selected?INK:starters[name].color)
+        label(starters[name].detail,x+w/2,y+35,13,selected?INK:'#b3cadc')
+      }
       drawButton(bounds.multi,'MULTIPLAYER   /   HOST OR JOIN',WHITE)
       drawButton(bounds.solo,touchUI?'SOLO':'SPACE  /  SOLO',RED,WHITE)
       drawButton(bounds.shop,'UPGRADE SHOP',GOLD)
@@ -276,7 +298,9 @@ function stormStrength(r){
   return Math.min(1,(stormLength-t)/35,t/35)
 }
 const weaponPickup={lance:'ICE LANCE',frost:'FROST BOMB'}
-const weaponColor={lance:'#77ffd3',frost:'#b7d7ff'}
+const weaponColor={lance:'#77ffd3',frost:'#b7d7ff',scatter:'#8ee6ff'}
+const scatterLifetime=15
+const kindColor=kind=>weaponColor[kind]||WHITE
 function equipWeapon(r,name){
   r.weapon=name
   r.weaponTime=weaponFrames
@@ -307,7 +331,7 @@ function startSolo(){
   cancelAnimationFrame(frameId)
   if(!selectPlayer()) return
   run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
-    boost:0,shield:0,cool:0,volleys:0,weapon:null,weaponTime:0,stormClock:0,nextStorm:firstWhiteoutMeter,course:[],foes:[],shots:[],double:profile.bonus}
+    boost:0,shield:0,cool:0,volleys:0,starter:profile.starter,weapon:null,weaponTime:0,stormClock:0,nextStorm:firstWhiteoutMeter,course:[],foes:[],shots:[],double:profile.bonus}
   profile.bonus=false
   save()
   row(555,1); row(755,2); spawn(0)
@@ -425,14 +449,16 @@ function stepSolo(){
   r.foes=r.foes.filter(f=>f.boss||Math.abs(f.x-360)<720)
   if(!r.foes.length||(!(r.t%(65-level*4))&&r.foes.length<5+level)) spawn(rand(Math.min(8,4+level)))
   if(fire&&!r.cool){
-    const kind=r.weapon
-    const spread=!kind&&L[6]&&r.volleys%(6-L[6])===0?1:0
-    if(!kind) r.volleys++
+    const kind=r.weapon||(r.starter==='scatter'?'scatter':null)
+    const triple=!r.weapon&&L[6]&&r.volleys%(6-L[6])===0?1:0
+    const spread=kind==='scatter'?1+triple:triple
+    if(!r.weapon) r.volleys++
     for(let j=-spread;j<=spread;j++){
-      const angle=Math.atan2(y-305,x-360)+j*.24,v=(kind==='lance'?24:kind==='frost'?12:14)+2*L[7]
+      const angle=Math.atan2(y-305,x-360)+j*(kind==='scatter'?.30:.24)
+      const v=(kind==='lance'?24:kind==='frost'?12:kind==='scatter'?19:14)+2*L[7]
       r.shots.push({x:360,y:305,vx:v*Math.cos(angle),vy:v*Math.sin(angle),age:0,kind,hits:kind==='lance'?new Set():null})
     }
-    r.cool=kind==='frost'?22:kind==='lance'?14:r.boost?5-Math.floor(L[3]/2):11-L[3]
+    r.cool=kind==='frost'?22:kind==='lance'?14:kind==='scatter'?(r.boost?10-Math.floor(L[3]/2):20-L[3]):r.boost?5-Math.floor(L[3]/2):11-L[3]
   }
   for(const b of r.shots){
     b.x+=b.vx; b.y+=b.vy
@@ -458,9 +484,9 @@ function stepSolo(){
       if(f.hp<=0||(f!==hit&&distance(hit,f)>=20*L[8])) continue
       damageSolo(r,f,f===hit?damage:Math.max(1,Math.floor(damage/2)))
     }
-    burst(hit.x,hit.y,hit.hp<=0?RED:WHITE)
+    burst(hit.x,hit.y,hit.hp<=0?RED:kindColor(b.kind))
   }
-  r.shots=r.shots.filter(b=>++b.age<=65)
+  r.shots=r.shots.filter(b=>++b.age<=(b.kind==='scatter'?scatterLifetime:65))
   for(const f of r.foes){
     if(f.hp<=0) continue
     const phase=++f.age%115,slow=1-.06*L[1],d=Math.max(1,distance(f))
@@ -543,7 +569,12 @@ function scene(r){
   picture('skier',0,0,32,46)
   g.restore()
   for(const b of r.shots){
-    if(b.kind==='lance'){
+    if(b.kind==='scatter'){
+      g.save();g.translate(b.x,b.y);g.rotate(Math.atan2(b.vy,b.vx))
+      g.beginPath();g.moveTo(11,0);g.lineTo(-6,-5);g.lineTo(-10,0);g.lineTo(-6,5);g.closePath()
+      g.fillStyle=weaponColor.scatter;g.fill();g.strokeStyle=INK;g.lineWidth=1.5;g.stroke()
+      box(-5,-1,12,2,WHITE);g.restore()
+    } else if(b.kind==='lance'){
       g.save();g.translate(b.x,b.y);g.rotate(Math.atan2(b.vy,b.vx))
       box(-13,-3,24,6,weaponColor.lance,3);g.restore()
     } else {const size=b.kind==='frost'?12:8;oval(b.x,b.y,size,size,INK);oval(b.x,b.y,size-2,size-2,weaponColor[b.kind]||WHITE)}
@@ -575,10 +606,9 @@ function renderSolo(){
   label('BEST '+profile.best+' m',612,34,17)
   box(12,60,158,32,INK,5)
   label('COINS '+profile.coins,91,82,16,GOLD)
-  if(r.weapon){
-    box(234,60,252,32,INK,5)
-    label(weaponPickup[r.weapon]+'  '+Math.ceil(r.weaponTime/60)+'s',360,82,16,weaponColor[r.weapon])
-  }
+  box(234,60,252,32,INK,5)
+  if(r.weapon) label(weaponPickup[r.weapon]+'  '+Math.ceil(r.weaponTime/60)+'s',360,82,16,weaponColor[r.weapon])
+  else label(starters[r.starter||'snow'].name,360,82,16,starters[r.starter||'snow'].color)
   if(r.double){box(550,60,158,32,INK,5);label('2x DAMAGE',629,82,16,MINT)}
   if(r.stormClock>0){
     box(218,98,284,34,INK,5)

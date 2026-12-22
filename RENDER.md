@@ -33,6 +33,17 @@ Use A/D or arrows to steer, hold click to fire, P to pause, Enter to retry
 and Escape to return. A completed rewarded ad grants double damage for one solo run.
 Use node test-solo.mjs to smoke test the browser logic without a server.
 
+## Choose a starting weapon
+
+Select **Snowball** (balanced range, fast fire) or **Ice Scattergun** (three
+short-range crystal shards, slower reload) on the main menu before starting
+Solo Descent. Both are free, saved per player, and work on mobile and desktop.
+Rapid Fire, Heavy Snow, Ice Darts and Snow Bombs still apply. Triple Shot adds
+a three-way snowball volley or two extra scattergun shards at its usual interval.
+Temporary Ice Lance and Frost Bomb pickups override your loadout for ten
+seconds, then your selected starter returns automatically. Multiplayer
+remains unchanged.
+
 ## Solo weapon pickups
 
 Ski over the ring marked **L** for Ice Lance (pierces up to three enemies)
