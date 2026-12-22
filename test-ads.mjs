@@ -7,7 +7,8 @@ let timerId=0
 const noop=()=>{}
 const canvas=new Proxy({},{get:()=>()=>({width:10,addColorStop(){}})})
 const el=id=>nodes[id]??={value:'',style:{},getContext:()=>canvas,replaceChildren(){this.items=[]},append(b){this.items.push(b)}}
-const window={blackIceAdsEnabled:true,addEventListener:noop}
+const testMode=process.argv.includes('--test-mode')
+const window={blackIceAdsEnabled:true,blackIceAdsTestMode:testMode,addEventListener:noop}
 const ctx=vm.createContext({
   document:{getElementById:el,addEventListener:noop,createElement:()=>({style:{}})},
   window,location:{hash:''},performance,
@@ -22,11 +23,17 @@ const reward=()=>el('reward').onclick()
 const bonus=()=>Boolean(execute('profile.bonus'))
 const unlock=()=>{execute('profile.bonus=false;save();back()')}
 reward()
-assert.match(el('notice').textContent,/unavailable/)
+assert.match(el('notice').textContent,/loading/)
 assert.equal(bonus(),false)
-window.adsbygoogle[0].onReady()
 let placement
 window.adBreak=options=>{placement=options}
+execute('googleAds.tagFailed()')
+reward()
+assert.match(el('notice').textContent,/did not load/)
+// Recover from a loaded tag with a delayed onReady callback.
+window.adsbygoogle[0].onReady()
+assert.equal(execute('googleAds.status()'),'ready')
+
 reward()
 assert.equal(placement.type,'reward')
 assert.equal(bonus(),false)
@@ -64,7 +71,8 @@ placement.adViewed()
 placement.adViewed()
 placement.adBreakDone({breakStatus:'viewed'})
 assert.equal(bonus(),true)
-assert.equal(JSON.parse(storage.get('ice.profiles'))[0].bonus,true)
+assert.equal(JSON.parse(storage.get(testMode?'ice.test.profiles':'ice.profiles'))[0].bonus,true)
+assert.equal(storage.has(testMode?'ice.profiles':'ice.test.profiles'),false)
 reward()
 assert.equal(execute('adAttempt'),null)
 execute('startSolo()')
@@ -86,4 +94,15 @@ window.adBreak=()=>{throw Error('SDK failure')}
 reward()
 assert.equal(execute('adAttempt'),null)
 assert.equal(bonus(),false)
-console.log('Rewarded ad lifecycle checks passed')
+const lateWindow={blackIceAdsEnabled:true}
+const late=vm.createContext({window:lateWindow})
+vm.runInContext(fs.readFileSync('web/ads.js','utf8'),late)
+assert.equal(vm.runInContext('googleAds.available()',late),false)
+vm.runInContext('googleAds.tagLoaded()',late)
+assert.equal(vm.runInContext('googleAds.available()',late),true)
+lateWindow.adBreak=opts=>opts.adBreakDone({breakStatus:'notReady'})
+let result
+late.result=info=>{result=info}
+assert.equal(vm.runInContext("googleAds.request({type:'reward',adBreakDone:result})",late),true)
+assert.equal(result.breakStatus,'notReady')
+console.log('Rewarded ad lifecycle checks passed',testMode?'(isolated test mode)':'(live mode mock)')

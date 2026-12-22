@@ -80,7 +80,9 @@ when this variable changes, but Render must restart the service.
 3. Configure the applicable privacy/consent settings in AdSense (including
    a Google-certified CMP where required), and publish a suitable privacy
    policy before serving real ads.
-4. For development, set `WEB_AD_TEST_MODE=true` in Render and redeploy/restart,
+4. For development, open `/ad-test` on the game site to use official Google
+   test ads with isolated local saves and no live impressions. Alternatively,
+   set `WEB_AD_TEST_MODE=true` in Render and redeploy/restart,
    or run locally with this environment variable and your publisher ID.
    Google will use its official H5 test ads. Remove the flag or set it to
    `false` to allow live ad requests once the site and product are approved.
@@ -91,7 +93,10 @@ when this variable changes, but Render must restart the service.
    failure, and ad blockers do not award anything or block normal play.
 
 Google's H5 product manages ad availability and frequency; even approved
-sites will not receive an ad for every placement. Ads are opted into at
+sites will not receive an ad for every placement. The status message and browser
+console identify delayed initialization, no-fill and frequency limits separately.
+If the Google test page works but live ads do not, double-check the site review
+and invitation-only H5 product approval in AdSense. Ads are opted into at
 the solo title screen, not during play or multiplayer. The desktop Swing
 version does not request real web ads. Its existing demo is separate.
 
@@ -99,6 +104,7 @@ Local integration checks (without contacting Google):
 ```sh
 node test-solo.mjs
 node test-ads.mjs
+node test-ads.mjs --test-mode
 javac Main.java Arena.java Web.java WebAdTest.java
 java -ea WebAdTest
 WEB_AD_PUB_ID=pub-1234567890123456 WEB_AD_TEST_MODE=true java -ea WebAdTest

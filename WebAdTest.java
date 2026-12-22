@@ -28,9 +28,13 @@ public class WebAdTest {
             String url="http://127.0.0.1:"+server.getAddress().getPort();
             var home=http.send(HttpRequest.newBuilder(URI.create(url+"/")).build(),HttpResponse.BodyHandlers.ofString());
             var ads=http.send(HttpRequest.newBuilder(URI.create(url+"/ads.txt")).build(),HttpResponse.BodyHandlers.ofString());
+            var testPage=http.send(HttpRequest.newBuilder(URI.create(url+"/ad-test")).build(),HttpResponse.BodyHandlers.ofString());
             var js=http.send(HttpRequest.newBuilder(URI.create(url+"/ads.js")).build(),HttpResponse.BodyHandlers.ofString());
             String configured=Web.publisherId(System.getenv("WEB_AD_PUB_ID"));
             assert home.statusCode()==200;
+            assert testPage.statusCode()==200;
+            assert testPage.headers().firstValue("X-Robots-Tag").orElse("").contains("noindex");
+            assert testPage.body().contains("blackIceAdsTestMode=true");
             assert js.statusCode()==200 && js.body().contains("preloadAdBreaks");
             assert home.body().contains("/ads.js");
             assert !home.body().contains("<!-- GOOGLE_ADS -->");
@@ -41,6 +45,8 @@ public class WebAdTest {
                 assert ads.statusCode()==200;
                 assert ads.body().equals("google.com, "+configured.substring(3)+", DIRECT, f08c47fec0942fa0\n");
                 assert home.body().contains("client="+configured);
+                assert testPage.body().contains("data-adbreak-test=\"on\"");
+                assert home.body().contains("googleAds.tagLoaded()");
                 assert home.body().contains("google-adsense-account");
                 assert home.body().contains("data-adbreak-test=\"on\"")==Web.adTestMode();
             }

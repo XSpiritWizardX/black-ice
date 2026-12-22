@@ -32,9 +32,10 @@ const bounds={scores:[70,48,330,39],multi:[70,530,580,43],solo:[70,581,280,46],
   shop:[370,581,280,46],reward:[70,636,580,48]}
 for(const [id,rect] of Object.entries(bounds)) place($(id),rect)
 const profiles=new Map()
+const profilePrefix=window.blackIceAdsTestMode?'ice.test.':'ice.'
 try {
-  for(const p of JSON.parse(localStorage.getItem('ice.profiles')||'[]')) profiles.set(p.name,p)
-  $('nick').value=localStorage.getItem('ice.name')||''
+  for(const p of JSON.parse(localStorage.getItem(profilePrefix+'profiles')||'[]')) profiles.set(p.name,p)
+  $('nick').value=localStorage.getItem(profilePrefix+'name')||''
 } catch {}
 function selectPlayer(){
   const name=$('nick').value.trim()||'Player'
@@ -49,8 +50,8 @@ function selectPlayer(){
 function save(){
   profiles.set(profile.name,profile)
   try {
-    localStorage.setItem('ice.profiles',JSON.stringify([...profiles.values()]))
-    localStorage.setItem('ice.name',profile.name)
+    localStorage.setItem(profilePrefix+'profiles',JSON.stringify([...profiles.values()]))
+    localStorage.setItem(profilePrefix+'name',profile.name)
   } catch { $('notice').textContent='Browser storage unavailable. Saves last this session.' }
 }
 
@@ -121,7 +122,11 @@ $('shop').onclick=()=>openShop(0)
 $('reward').onclick=()=>{
   if(profile.bonus||adAttempt||soloActive||token) return
   if(!googleAds.available()){
-    $('notice').textContent='Ads are unavailable right now. Please try again later.'
+    $('notice').textContent=({
+      'not-configured':'Ads not configured on this server.',
+      'blocked':'Google ad script did not load. Try without an ad blocker.',
+      'loading':'Google ads are loading. Try again shortly.'
+    })[googleAds.status()]||'Ads unavailable. Try again shortly.'
     return
   }
   const attempt={player:profile,phase:'waiting',viewed:false,resumeMusic:false}
@@ -139,7 +144,7 @@ $('reward').onclick=()=>{
     $('notice').textContent=message
     if(attempt.viewed) sound('checkpoint')
   }
-  const unavailable=()=>finish('No ad available. Try again later.')
+  const unavailable=()=>finish('Google did not respond to the ad request. Try again later.')
   const waiting=()=>{clearTimeout(attempt.timer);attempt.timer=setTimeout(unavailable,10000)}
   panelButton([220,634,280,50],'Cancel',back)
   drawTitle()
@@ -180,7 +185,15 @@ $('reward').onclick=()=>{
     adDismissed:()=>{},
     // adBreakDone is also called on no-fill and failure, not only after ads.
     adBreakDone:info=>finish(attempt.viewed?'Double damage is ready for your next solo run.'
-      :info?.breakStatus==='dismissed'?'Ad skipped. No reward earned.':'No ad available. Try again later.')
+      :({
+        dismissed:'Ad skipped. No reward earned.',
+        notReady:'Google ads are still initializing. Try again shortly.',
+        noAdPreloaded:'Google has no ad ready right now. Try again later.',
+        frequencyCapped:'Ad frequency limit reached. Try again later.',
+        timeout:'Google ad request timed out. Try again later.',
+        ignored:'Ad offer expired. Try again.',
+        error:'Google could not show this ad. Try again later.'
+      })[info?.breakStatus]||'Google did not provide an ad for this placement.')
   })
   if(!requested) unavailable()
 }
@@ -190,6 +203,7 @@ function drawTitle(){
     scene(preview)
     box(0,0,720,760,'#060b1dd6')
     lights(24); lights(718)
+    if(window.blackIceAdsTestMode) label('GOOGLE TEST ADS  /  SEPARATE SAVE',360,701,15,GOLD)
     const main=shopPage<0&&!adAttempt
     label('COINS  '+profile.coins,main?525:360,74,21,GOLD)
     if(adAttempt){

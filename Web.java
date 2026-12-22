@@ -151,14 +151,14 @@ public class Web {
     }
 
     static String adTags(String publisher,boolean testMode) {
-        if(publisher.isEmpty()) return "<script src=\"/ads.js\"></script>";
+        if(publisher.isEmpty()) return "<script>window.blackIceAdsTestMode="+testMode+";</script><script src=\"/ads.js\"></script>";
         return "<meta name=\"google-adsense-account\" content=\""+publisher+"\">\n"+
-            "<script>window.blackIceAdsEnabled=true;</script>\n"+
+            "<script>window.blackIceAdsEnabled=true;window.blackIceAdsTestMode="+testMode+";</script>\n"+
             "<script src=\"/ads.js\"></script>\n"+
             "<script async "+
             (testMode?"data-adbreak-test=\"on\" ":"")+
             "data-ad-frequency-hint=\"120s\" src=\"https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+
-            publisher+"\" crossorigin=\"anonymous\"></script>";
+            publisher+"\" crossorigin=\"anonymous\" onload=\"googleAds.tagLoaded()\" onerror=\"googleAds.tagFailed()\"></script>";
     }
 
     static void handle(HttpExchange x) {
@@ -181,11 +181,13 @@ public class Web {
                 String publisher=publisherId(System.getenv("WEB_AD_PUB_ID"));
                 if(publisher.isEmpty()) { x.sendResponseHeaders(404,-1); return; }
                 data=("google.com, "+publisher.substring(3)+", DIRECT, f08c47fec0942fa0\n").getBytes(UTF_8);
-            } else if(path.equals("/")) {
+            } else if(path.equals("/") || path.equals("/ad-test")) {
                 type="text/html; charset=utf-8";
                 String publisher=publisherId(System.getenv("WEB_AD_PUB_ID"));
+                boolean testMode=adTestMode() || path.equals("/ad-test");
+                if(path.equals("/ad-test")) x.getResponseHeaders().set("X-Robots-Tag","noindex, nofollow");
                 data=Files.readString(Path.of("web/index.html"),UTF_8)
-                    .replace("<!-- GOOGLE_ADS -->",adTags(publisher,adTestMode())).getBytes(UTF_8);
+                    .replace("<!-- GOOGLE_ADS -->",adTags(publisher,testMode)).getBytes(UTF_8);
             } else if(path.equals("/game.js") || path.equals("/solo.js") || path.equals("/ads.js")) {
                 type="text/javascript; charset=utf-8";
                 data=Files.readAllBytes(Path.of("web"+path));
