@@ -77,7 +77,7 @@ public class Main extends JPanel {
         POWER("Heavy snow", "+1 projectile damage", 12),
         FIRE("Rapid fire", "-1 frame between shots", 7),
         MAGNET("Coin magnet", "+16 px pickup range", 4),
-        HEALTH("Extra health", "+1 starting and maximum life", 100),
+        HEALTH("Extra health", "+1 starting and maximum life", 40),
         TRIPLE("Triple shot", "Three-way volley every 5 shots", 12),
         VELOCITY("Ice darts", "+2 projectile speed", 5),
         BLAST("Snow bombs", "+20 px splash radius", 10),
@@ -89,7 +89,7 @@ public class Main extends JPanel {
             this.title=title; this.effect=effect; this.cost=cost;
         }
     }
-    static final int MAX_LEVEL=5;
+    static final int MAX_LEVEL=10;
     final int[] levels=new int[Upgrade.values().length];
     static final Path SAVE_FILE=(Files.isDirectory(Path.of("final_project/images"))
             ? Path.of("final_project") : Path.of(".")).resolve("players.txt");
@@ -104,13 +104,22 @@ public class Main extends JPanel {
     boolean invalidFile;
     int coins, volleys, shopPage;
     int maxHealth() { return 3+rank(Upgrade.HEALTH); }
-    int tripleInterval() { return 6-rank(Upgrade.TRIPLE); }
+    static int tripleSpread(int rank,int volley) {
+        if(rank<=0) return 0;
+        int first=volley%Math.max(1,6-rank)==0?1:0;
+        int second=rank>5 && volley%(11-rank)==0?1:0;
+        return first+second;
+    }
+    static int coinRadius(int rank) { return 72+16*rank; }
+    static int enemyLimit(int level) { return 9+2*level; }
+    static int enemyInterval(int level) { return 42-3*level; }
+    static int killReward(boolean boss) { return boss?8:1; }
     boolean shop, rewardReady, doubleDamage, saveFailed;
     long adStart;
     static final long AD_DURATION=30_000_000_000L;
 
     int rank(Upgrade u) { return levels[u.ordinal()]; }
-    int price(Upgrade u) { return u.cost*(1<<rank(u)); }
+    int price(Upgrade u) { return (int)Math.round(u.cost*Math.pow(1.5,rank(u))); }
 
     boolean validName(String name) {
         return name.matches("[A-Za-z0-9 _-]{1,16}") && !name.isBlank();
@@ -560,25 +569,28 @@ public class Main extends JPanel {
         nextBoss=500;
         nextRow=200;
         row(555,1); row(755,2);
-        spawn(0);
+        spawn(0); spawn(3);
     }
     String pick(String[] names) { return names[random.nextInt(names.length)]; }
 
     void row(int y, int number) {
         // Cover the farthest sideways travel possible before the row scrolls away.
-        for(int block=-3;block<=3;block++) {
-            int lane=random.nextInt(5);
+        for(int block=-5;block<=5;block++) {
+            int lane=random.nextInt(5), hazardKind=random.nextBoolean()?2:4;
             for(int i=0;i<5;i++) {
                 int x=block*W+72+i*144+random.nextInt(45)-22;
-                if(block==0 && i==(lane+3)%5 && number%6==0)
+                int kind=(i+5-lane)%5;
+                if(block==0 && kind==3 && number%6==0)
                     course.add(new Entity(number%12==6?LANCE:FROST,x,y));
-                else if(i==lane) {
+                else if(kind==0) {
                     if(number%6==0) course.add(new Entity("gift",x,y));
                     else if(number%2==0) course.add(new Entity("ramp",x,y));
-                } else if(i==(lane+1)%5 && random.nextInt(10)==0) {
+                } else if(kind==1) {
                     course.add(new Entity("coin",x,y));
-                } else if(i==(lane+2)%5 || i==(lane+4)%5) {
+                } else if(kind==hazardKind) {
                     course.add(new Entity(random.nextInt(8)==0 ? "deadwood":pick(hazards),x,y));
+                } else if(kind!=3 && random.nextBoolean()) {
+                    course.add(new Entity("coin",x,y));
                 }
             }
         }
@@ -625,7 +637,7 @@ public class Main extends JPanel {
         double dx = (mouseX - getWidth()/2.0)/scale + W/2.0 - player;
         double dy = (mouseY - getHeight()/2.0)/scale + H/2.0 - Y;
         String kind=weapon!=null?weapon:starter;
-        int triple=weapon==null && rank(Upgrade.TRIPLE)>0 && volleys%tripleInterval()==0 ? 1 : 0;
+        int triple=weapon==null ? tripleSpread(rank(Upgrade.TRIPLE),volleys) : 0;
         int spread=SCATTER.equals(kind)?1+triple:triple;
         if(weapon==null) volleys++;
         double speed=(LANCE.equals(kind)?24:FROST.equals(kind)?12:SCATTER.equals(kind)?19:14)+2*rank(Upgrade.VELOCITY);
@@ -637,9 +649,9 @@ public class Main extends JPanel {
             b.vy=speed*Math.sin(angle);
             balls.add(b);
         }
-        cooldown=FROST.equals(kind)?22:LANCE.equals(kind)?14:SCATTER.equals(kind)?
+        cooldown=Math.max(1,FROST.equals(kind)?22:LANCE.equals(kind)?14:SCATTER.equals(kind)?
             (boost>0?10-rank(Upgrade.FIRE)/2:20-rank(Upgrade.FIRE)):
-            (boost>0?5-rank(Upgrade.FIRE)/2:11-rank(Upgrade.FIRE));
+            (boost>0?5-rank(Upgrade.FIRE)/2:11-rank(Upgrade.FIRE)));
     }
 
     void hurt(String sound) {
@@ -655,10 +667,13 @@ public class Main extends JPanel {
         return f.hp>0 && f.y>48 && f.x>0 && f.x<W && f.y<H && f.distance(b.x,b.y)<(f.boss()?46:26);
     }
     void damageSolo(Entity target,int damage) {
+        if(target.hp<=0) return;
         target.hit=6;
         target.hp=Math.max(0,target.hp-damage);
         if(target.hp==0) {
             kills++;
+            coins+=killReward(target.boss());
+            saveProgress();
             audio.effect(target.boss() ? "checkpoint" : "ice_crack");
         }
     }
@@ -705,7 +720,7 @@ public class Main extends JPanel {
         for(Entity o:course) {
             o.y-=speed;
             if(o.name.equals("coin")) {
-                if(o.distance(player,Y)<36+16*rank(Upgrade.MAGNET)) {
+                if(o.distance(player,Y)<coinRadius(rank(Upgrade.MAGNET))) {
                     coins++;
                     saveProgress();
                     audio.effect("pickup");
@@ -733,7 +748,7 @@ public class Main extends JPanel {
         course.removeIf(o->o.y<0);
         if(scroll/10>=nextBoss) { spawn(8); nextBoss+=500; }
         foes.removeIf(f -> !f.boss() && Math.abs(f.x-player)>W);
-        if(foes.isEmpty() || (ticks%(65-level*4)==0 && foes.size()<5+level))
+        if(foes.isEmpty() || (ticks%enemyInterval(level)==0 && foes.size()<enemyLimit(level)))
             spawn(random.nextInt(Math.min(8,4+level)));
         if(cooldown==0 && aiming) throwBall();
         for(Entity b:balls) {
@@ -786,7 +801,7 @@ public class Main extends JPanel {
             if(f.distance(player,Y)<(f.boss()?45:27)) {
                 hurt("player_hit");
                 if(mode==Mode.LOST) return;
-                if(boost>0 && !f.boss()) { f.hp=0; kills++; }
+                if(boost>0 && !f.boss()) damageSolo(f,f.hp);
                 f.y+=f.y<Y ? -130:130;
                 f.age=0;
             }
@@ -894,8 +909,14 @@ public class Main extends JPanel {
                 label(g,u.title+"   "+rank(u)+"/"+MAX_LEVEL,257,y+18,21,Color.WHITE);
                 String effect=u.effect;
                 if(u==Upgrade.TRIPLE) {
-                    int interval=Math.max(1,tripleInterval()-1);
-                    effect=(SCATTER.equals(starter)?"Extra 2 shards every ":"Three-way volley every ")+(interval==1?"shot":interval+" shots");
+                    int next=Math.min(MAX_LEVEL,rank(u)+1);
+                    if(next<=5) {
+                        int interval=6-next;
+                        effect=(SCATTER.equals(starter)?"Extra 2 shards every ":"3-way volley every ")+(interval==1?"shot":interval+" shots");
+                    } else {
+                        int interval=11-next;
+                        effect="+2 shards each shot; +2 every "+(interval==1?"shot":interval+" shots");
+                    }
                 }
                 label(g,effect,257,y+46,16,MINT);
                 boolean max=rank(u)>=MAX_LEVEL;

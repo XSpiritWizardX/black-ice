@@ -98,5 +98,50 @@ public class SoloWeaponTest {
         g.starter=Main.SNOW;g.levels[Main.Upgrade.TRIPLE.ordinal()]=0;g.reset();g.throwBall();
         assert g.balls.size()==1 && Main.SNOW.equals(g.balls.getFirst().name) && g.cooldown==11;
         System.out.println("Desktop starting weapon and scattergun checks passed");
+
+        assert Main.MAX_LEVEL==10;
+        java.util.Arrays.fill(g.levels,5);
+        g.coins=100_000; g.mode=Main.Mode.TITLE; g.shop=true; g.shopPage=0;
+        int spent=0;
+        var buy=g.buyButton(Main.Upgrade.SPEED);
+        for(int rank=5;rank<10;rank++) {
+            spent+=g.price(Main.Upgrade.SPEED);
+            g.menuClick(buy.getCenterX(),buy.getCenterY());
+        }
+        assert g.rank(Main.Upgrade.SPEED)==10 && g.coins==100_000-spent;
+        g.menuClick(buy.getCenterX(),buy.getCenterY());
+        assert g.rank(Main.Upgrade.SPEED)==10 && g.coins==100_000-spent;
+        g.saveProgress();
+        Main reloaded=new Main();
+        assert reloaded.rank(Main.Upgrade.SPEED)==10 : "Rank 10 loads from the existing save format";
+        assert Main.tripleSpread(5,1)==1 && Main.tripleSpread(10,1)==2;
+        assert Main.tripleSpread(6,1)==1 && Main.tripleSpread(6,5)==2;
+        java.util.Arrays.fill(g.levels,10);
+        g.mode=Main.Mode.RUN; g.starter=Main.SNOW; g.reset(); g.boost=10;
+        g.throwBall();
+        assert g.lives==13 && g.balls.size()==5 && g.cooldown==1;
+        g.balls.clear();g.starter=Main.SCATTER;g.throwBall();
+        assert g.balls.size()==7 && g.cooldown==5;
+        java.util.Arrays.fill(g.levels,0);g.reset();g.aiming=false;g.doubleDamage=false;
+        assert g.foes.size()==2;
+        assert Main.enemyInterval(0)==42 && Main.enemyInterval(8)==18;
+        assert Main.enemyLimit(0)==9 && Main.enemyLimit(8)==25;
+        assert Main.coinRadius(0)==72 && Main.coinRadius(10)==232;
+        for(int i=1;i<=24;i++) {
+            g.course.clear();g.row(800,i);
+            assert g.course.stream().filter(o->o.name.equals("coin")).count()>=11;
+            assert g.course.stream().filter(o->o.name.equals("deadwood") ||
+                java.util.Arrays.asList(Main.hazards).contains(o.name)).count()==11;
+        }
+        g.course.clear();g.course.add(new Main.Entity("coin",420,309));
+        int previous=g.coins;
+        g.step(); assert g.coins==previous+1;
+        g.foes.clear();g.balls.clear();
+        Main.Entity ordinary=foe(360);
+        g.damageSolo(ordinary,5);g.damageSolo(ordinary,5);
+        assert g.coins==previous+2;
+        Main.Entity boss=new Main.Entity("mountain_devourer",360,450);boss.hp=1;
+        g.damageSolo(boss,1);assert g.coins==previous+10;
+        System.out.println("Desktop progression, coin collection, enemy pacing and kill rewards passed");
     }
 }

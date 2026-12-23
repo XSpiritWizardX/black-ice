@@ -40,6 +40,7 @@ short-range crystal shards, slower reload) on the main menu before starting
 Solo Descent. Both are free, saved per player, and work on mobile and desktop.
 Rapid Fire, Heavy Snow, Ice Darts and Snow Bombs still apply. Triple Shot adds
 a three-way snowball volley or two extra scattergun shards at its usual interval.
+Above rank five, it adds another pair of shards at increasingly frequent intervals.
 Temporary Ice Lance and Frost Bomb pickups override your loadout for ten
 seconds, then your selected starter returns automatically. Multiplayer
 remains unchanged.
@@ -154,3 +155,16 @@ https://developers.google.com/funding-choices/fc-api-docs.
 
 Run `node test-data.mjs` to exercise local save export and deletion without
 contacting any ad service.
+
+## Solo combat and progression balance
+
+All ten upgrade types now have ten ranks. Existing saves are preserved.
+Each rank costs approximately 1.5 times the previous rank, and Extra Health
+starts at 40 coins. Base coin collection radius is 72 pixels, with 16 extra
+pixels per Coin Magnet rank. Each five-lane course block has one guaranteed
+coin, a chance of a second, and just one obstacle. Defeating an ordinary
+monster grants one coin; defeating the Devourer grants eight. Solo starts
+with two monsters, then spawns new monsters every 42–18 ticks depending on
+distance, with a concurrent enemy target cap of 9–25 plus scripted bosses.
+These adjustments are solo-only; competitive and cooperative multiplayer
+retains its previous balance.

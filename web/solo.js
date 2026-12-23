@@ -23,10 +23,32 @@ $('sound').onclick=()=>{
 const upgrades=[
   ['Ski speed','+12% turning speed',5],['Deep freeze','-6% monster speed',8],
   ['Heavy snow','+1 projectile damage',12],['Rapid fire','-1 frame between shots',7],
-  ['Coin magnet','+16 px pickup range',4],['Extra health','+1 starting and maximum life',100],
+  ['Coin magnet','+16 px pickup range',4],['Extra health','+1 starting and maximum life',40],
   ['Triple shot','',12],['Ice darts','+2 projectile speed',5],
   ['Snow bombs','+20 px splash radius',10],['Frost armor','+0.5s protection after hits',6]
 ]
+const maxUpgradeRank=10
+const upgradePrice=(i,rank)=>Math.round(upgrades[i][2]*1.5**rank)
+const coinRadius=rank=>72+16*rank
+const enemyLimit=level=>9+2*level
+const enemyInterval=level=>42-3*level
+const killReward=boss=>boss?8:1
+const tripleSpread=(rank,volley)=>{
+  if(!rank) return 0
+  const first=volley%Math.max(1,6-rank)===0?1:0
+  const second=rank>5&&volley%(11-rank)===0?1:0
+  return first+second
+}
+function upgradeEffect(i,rank,starter){
+  if(i!==6) return upgrades[i][1]
+  const next=Math.min(maxUpgradeRank,rank+1)
+  if(next<=5){
+    const interval=6-next
+    return (starter==='scatter'?'Extra 2 shards every ':'3-way volley every ')+(interval===1?'shot':interval+' shots')
+  }
+  const interval=11-next
+  return '+2 shards each shot; +2 every '+(interval===1?'shot':interval+' shots')
+}
 let shopPage=-1, adAttempt=null, preview
 const starters={snow:{name:'SNOWBALL',detail:'Balanced range',color:WHITE},scatter:{name:'ICE SCATTERGUN',detail:'3 short-range shards',color:'#8ee6ff'}}
 const bounds={scores:[70,48,330,39],starterSnow:[70,474,280,46],starterScatter:[370,474,280,46],multi:[70,530,580,43],solo:[70,581,280,46],
@@ -45,6 +67,8 @@ function selectPlayer(){
     return false
   }
   profile=profiles.get(name)||{name,best:0,coins:0,levels:Array(10).fill(0)}
+  // Preserve legacy ranks and fill missing/invalid values without resetting saves.
+  profile.levels=upgrades.map((_,i)=>Math.max(0,Math.min(maxUpgradeRank,Math.trunc(Number(profile.levels?.[i])||0))))
   if(!Object.hasOwn(starters,profile.starter)) profile.starter='snow'
   updateStarterButtons()
   $('reward').disabled=!!profile.bonus
@@ -119,14 +143,15 @@ function openShop(page){
   panel.hidden=false
   panel.replaceChildren()
   for(let i=page*5;i<page*5+5;i++){
-    const rank=profile.levels[i],price=upgrades[i][2]*2**rank
+    const rank=profile.levels[i],price=upgradePrice(i,rank)
     panelButton([484,166+i%5*88,156,54],upgrades[i][0],()=>{
+      if(profile.levels[i]!==rank||rank>=maxUpgradeRank||profile.coins<price) return
       profile.coins-=price
       profile.levels[i]++
       save()
       sound('checkpoint')
       openShop(page)
-    },rank>=5||price>profile.coins)
+    },rank>=maxUpgradeRank||price>profile.coins)
   }
   panelButton([65,634,270,50],'Back',back)
   panelButton([385,634,270,50],'Change page',()=>openShop(1-page))
@@ -238,12 +263,12 @@ function drawTitle(){
       label('SOLO UPGRADES   '+(shopPage+1)+'/2',360,129,31)
       upgrades.forEach(([name,effect,cost],i)=>{
         if(Math.floor(i/5)!==shopPage) return
-        const y=166+(i%5)*88,rank=profile.levels[i],price=cost*2**rank
+        const y=166+(i%5)*88,rank=profile.levels[i],price=upgradePrice(i,rank)
         box(60,y-10,600,74,INK,7)
-        label(name+'   '+rank+'/5',257,y+18,21)
-        if(i===6) effect=profile.starter==='scatter'?'Extra 2 shards every '+(rank>=4?'shot':(5-rank)+' shots'):'Three-way volley every '+(rank>=4?'shot':(5-rank)+' shots')
+        label(name+'   '+rank+'/'+maxUpgradeRank,257,y+18,21)
+        effect=upgradeEffect(i,rank,profile.starter)
         label(effect,257,y+46,16,MINT)
-        drawButton([484,y,156,54],rank===5?'MAX':price+' coins',rank===5?MINT:profile.coins>=price?GOLD:'#808080')
+        drawButton([484,y,156,54],rank>=maxUpgradeRank?'MAX':price+' coins',rank>=maxUpgradeRank?MINT:profile.coins>=price?GOLD:'#808080')
       })
       drawButton([65,634,270,50],'BACK  /  ESC',MINT)
       drawButton([385,634,270,50],shopPage?'< CORE UPGRADES':'HEALTH + WEAPONS >',GOLD)
@@ -307,12 +332,12 @@ function equipWeapon(r,name){
   sound('checkpoint')
 }
 function row(y,n){
-  for(let block=-3;block<=3;block++){
-    const lane=rand(5)
+  for(let block=-5;block<=5;block++){
+    const lane=rand(5),hazardKind=rand(2)?2:4
     for(let i=0;i<5;i++){
       const kind=(i+5-lane)%5
       const name=block===0&&kind===3&&n%6===0?(n%12===6?'lance':'frost'):kind===0?(n%6===0?'gift':n%2===0?'ramp':null):
-        kind===1?(rand(10)===0?'coin':null):kind===3?null:rand(8)===0?'Corrupted Snow-Capped Deadwood Sprite':hazards[rand(hazards.length)]
+        kind===1?'coin':kind===hazardKind?(rand(8)===0?'Corrupted Snow-Capped Deadwood Sprite':hazards[rand(hazards.length)]):kind!==3&&rand(2)===0?'coin':null
       if(name) run.course.push({name,x:block*720+50+i*144+rand(45),y})
     }
   }
@@ -334,7 +359,7 @@ function startSolo(){
     boost:0,shield:0,cool:0,volleys:0,starter:profile.starter,weapon:null,weaponTime:0,stormClock:0,nextStorm:firstWhiteoutMeter,course:[],foes:[],shots:[],double:profile.bonus}
   profile.bonus=false
   save()
-  row(555,1); row(755,2); spawn(0)
+  row(555,1); row(755,2); spawn(0); spawn(3)
   clearControls()
   originX=360
   originY=305
@@ -392,9 +417,15 @@ function hurt(effect){
 const distance=(a,b={x:360,y:305})=>Math.hypot(a.x-b.x,a.y-b.y)
 const canHit=(f,b)=>f.hp>0&&f.y>48&&f.y<760&&f.x>0&&f.x<720&&distance(f,b)<(f.boss?46:26)
 function damageSolo(r,f,damage){
+  if(f.hp<=0) return
   f.hit=6
-  f.hp-=damage
-  if(f.hp<=0){r.kills++;sound(f.boss?'checkpoint':'ice_crack')}
+  f.hp=Math.max(0,f.hp-damage)
+  if(f.hp===0){
+    r.kills++
+    profile.coins+=killReward(f.boss)
+    save()
+    sound(f.boss?'checkpoint':'ice_crack')
+  }
 }
 function frostBurst(r,b,damage){
   b.age=100
@@ -426,7 +457,7 @@ function stepSolo(){
   for(const item of r.course){
     item.y-=speed
     if(item.name==='coin'){
-      if(distance(item)>=36+16*L[4]) continue
+      if(distance(item)>=coinRadius(L[4])) continue
       profile.coins++
       save()
       sound('pickup')
@@ -447,10 +478,10 @@ function stepSolo(){
   r.course=r.course.filter(o=>o.y>0)
   if(r.scroll>=r.boss){spawn(8);r.boss+=5000}
   r.foes=r.foes.filter(f=>f.boss||Math.abs(f.x-360)<720)
-  if(!r.foes.length||(!(r.t%(65-level*4))&&r.foes.length<5+level)) spawn(rand(Math.min(8,4+level)))
+  if(!r.foes.length||(!(r.t%enemyInterval(level))&&r.foes.length<enemyLimit(level))) spawn(rand(Math.min(8,4+level)))
   if(fire&&!r.cool){
     const kind=r.weapon||(r.starter==='scatter'?'scatter':null)
-    const triple=!r.weapon&&L[6]&&r.volleys%(6-L[6])===0?1:0
+    const triple=r.weapon?0:tripleSpread(L[6],r.volleys)
     const spread=kind==='scatter'?1+triple:triple
     if(!r.weapon) r.volleys++
     for(let j=-spread;j<=spread;j++){
@@ -458,7 +489,7 @@ function stepSolo(){
       const v=(kind==='lance'?24:kind==='frost'?12:kind==='scatter'?19:14)+2*L[7]
       r.shots.push({x:360,y:305,vx:v*Math.cos(angle),vy:v*Math.sin(angle),age:0,kind,hits:kind==='lance'?new Set():null})
     }
-    r.cool=kind==='frost'?22:kind==='lance'?14:kind==='scatter'?(r.boost?10-Math.floor(L[3]/2):20-L[3]):r.boost?5-Math.floor(L[3]/2):11-L[3]
+    r.cool=Math.max(1,kind==='frost'?22:kind==='lance'?14:kind==='scatter'?(r.boost?10-Math.floor(L[3]/2):20-L[3]):r.boost?5-Math.floor(L[3]/2):11-L[3])
   }
   for(const b of r.shots){
     b.x+=b.vx; b.y+=b.vy
@@ -503,7 +534,7 @@ function stepSolo(){
     if(distance(f)<(f.boss?45:27)){
       hurt('player_hit')
       if(!r.lives) return
-      if(r.boost&&!f.boss){f.hp=0;r.kills++}
+      if(r.boost&&!f.boss) damageSolo(r,f,f.hp)
       f.y+=f.y<305?-130:130
       f.age=0
     }
