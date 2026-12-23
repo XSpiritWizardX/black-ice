@@ -41,25 +41,40 @@ Solo Descent. Both are free, saved per player, and work on mobile and desktop.
 Rapid Fire, Heavy Snow, Ice Darts and Snow Bombs still apply. Triple Shot adds
 a three-way snowball volley or two extra scattergun shards at its usual interval.
 Above rank five, it adds another pair of shards at increasingly frequent intervals.
-Temporary Ice Lance and Frost Bomb pickups override your loadout for ten
-seconds, then your selected starter returns automatically. Multiplayer
-remains unchanged.
+Temporary Piercing Ice and Frost Burst pickups augment your selected starter
+for ten active seconds without changing its spread, shot cadence, or Triple Shot.
+Multiplayer remains unchanged.
 
 ## Solo weapon pickups
 
-Ski over the ring marked **L** for Ice Lance (pierces up to three enemies)
-or **F** for Frost Bomb (splashes and slows enemies). Keep firing with the
-same controls. Each pickup lasts 10 seconds of active play; the HUD counts
-down and snowballs return automatically. Pickups don't affect permanent
-upgrades, the south-only slope, or multiplayer.
+Ski over the ring marked **L** for Piercing Ice (faster, +1 damage, each
+projectile pierces up to three foes) or **F** for Frost Burst (larger projectiles,
++1 damage, splash and freeze). Scattergun shots remain short-range volleys.
+Each pickup lasts 10 seconds of active play; the HUD displays the starter and
+its active enhancement. The newest pickup replaces the previous modifier.
+Pickups do not affect permanent upgrades or multiplayer.
 
 Run `node test-solo.mjs` for the browser checks. For desktop, compile
 `javac Main.java Arena.java SoloWeaponTest.java` and run `java -ea SoloWeaponTest`.
 
+## Solo boss campaign
+
+Solo Descent includes eleven stages: the first boss arena at 10,000 meters,
+then ten more at 2,500-meter intervals, ending at 35,000 m. The course,
+ordinary enemies, and weather stop at each arena. Players move horizontally
+while bosses remain on screen and alternate telegraphed shard fans, charges,
+and falling ice. Damage starts at two lives (three for charges) and increases
+with stage; health, attack frequency, concurrent bosses (1–4), and downhill
+enemy difficulty scale with progression. Defeat every boss to collect eight
+coins per kill plus a stage bonus of 100–600 coins and restore up to two lives.
+After a brief clear screen, the descent resumes. Clearing stage 11 wins the
+run; Retry starts a new campaign, retaining earned coins, upgrades and best
+distance. Multiplayer remains unchanged.
+
 ## Solo snowfall
 
 Snow gradually thickens with distance. Whiteouts are reserved for runs past
-10,000 meters. Warnings start at 10,001 m and repeat every 2,500 m.
+10,000 meters. Warnings begin just after each cleared arena, at 10,001 m and every 2,500 m thereafter.
 A **WHITEOUT IN** countdown precedes each 3.5-second storm. The edges darken while the area immediately
 around the skier stays visible. Weather changes visibility only, and its
 timer stops while paused. Multiplayer weather is unchanged.

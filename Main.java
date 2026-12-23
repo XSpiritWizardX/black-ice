@@ -26,7 +26,7 @@ public class Main extends JPanel {
     final java.util.Map<String, BufferedImage> art = new java.util.HashMap<>();
     final Random random = new Random();
     final boolean[] keys = new boolean[512];
-    enum Mode { TITLE, RUN, PAUSE, LOST }
+    enum Mode { TITLE, RUN, PAUSE, LOST, WON }
     Mode mode = Mode.TITLE;
 
     static final String LANCE="lance", FROST="frost", SCATTER="scatter", SNOW="snow";
@@ -54,7 +54,10 @@ public class Main extends JPanel {
     static class Entity {
         String name;
         double x, y, vx, vy;
-        int hp, age, hit, frozen;
+        int hp, age, hit, frozen, maxHp, attack, clock;
+        double anchor, lock;
+        boolean elite, scatter;
+        String bossName;
         java.util.Set<Entity> pierced;
         Entity(String name, double x, double y) {
             this.name = name;
@@ -62,10 +65,22 @@ public class Main extends JPanel {
             this.y = y;
         }
         double distance(double a, double b) { return Math.hypot(x-a, y-b); }
-        boolean boss() { return name.equals("mountain_devourer"); }
+        boolean boss() { return elite || name.equals("mountain_devourer"); }
     }
     final ArrayList<Entity> foes = new ArrayList<>(), balls = new ArrayList<>(),
         course = new ArrayList<>(), flakes = new ArrayList<>(), trail = new ArrayList<>();
+    static final int STAGE_COUNT=11, BOSS_Y=195;
+    static final String[] BOSS_NAMES={"Mountain Devourer","Frostbound Wendigo","Glacial Golem","Corrupted Yeti"},
+        ATTACKS={"ICE SHARDS","DEVOURER CHARGE","FALLING ICE"};
+    static final int[] BOSS_TYPES={8,5,7,6};
+    static int stageGate(int i) { return 10_000+2_500*i; }
+    static int stageBonus(int i) { return 100+50*i; }
+    static int bossCount(int i) { return Math.min(4,1+i/3); }
+    int campaignStage, clearTicks, clearBonus, arenaPeriod, arenaDamage;
+    boolean campaignArena;
+    double arenaPlayerX=360;
+    final ArrayList<Entity> enemyBolts=new ArrayList<>();
+    double playerX() { return campaignArena?arenaPlayerX:player; }
     final int player=W/2;
     double drift, cameraX;
     int ticks, scroll, lives, kills, best, shield, boost, cooldown, nextRow, nextBoss, warning;
@@ -112,7 +127,7 @@ public class Main extends JPanel {
     }
     static int coinRadius(int rank) { return 72+16*rank; }
     static int enemyLimit(int level) { return 9+2*level; }
-    static int enemyInterval(int level) { return 42-3*level; }
+    static int enemyInterval(int level) { return Math.max(12,42-3*level); }
     static int killReward(boolean boss) { return boss?8:1; }
     boolean shop, rewardReady, doubleDamage, saveFailed;
     long adStart;
@@ -451,12 +466,12 @@ public class Main extends JPanel {
             audio.paused = true;
             return;
         }
-        String track = mode == Mode.TITLE ? "music/midnight_on_the_mountain"
+        String track = (mode == Mode.TITLE || mode == Mode.WON) ? "music/midnight_on_the_mountain"
             : mode == Mode.LOST ? "music/no_escape_from_the_mountain"
             : foes.stream().anyMatch(Entity::boss) ? "music/the_devourer_awakens"
             : scroll >= 5000 ? "music/corrupted_christmas" : "music/carol_of_the_frozen_shadows";
         audio.loop(0, track);
-        audio.loop(1, mode == Mode.RUN ? "sfx/ski_glide_loop" : null);
+        audio.loop(1, mode == Mode.RUN && !campaignArena && clearTicks==0 ? "sfx/ski_glide_loop" : null);
         audio.loop(2, mode == Mode.RUN && lives == 1 ? "sfx/heartbeat_loop" : null);
         audio.paused = false;
     }
@@ -511,9 +526,9 @@ public class Main extends JPanel {
                 }
                 if (mode == Mode.TITLE && (shop || adStart!=0)) {
                     if(k==KeyEvent.VK_ESCAPE) menu();
-                } else if(k==KeyEvent.VK_M && (mode==Mode.PAUSE || mode==Mode.LOST)) {
+                } else if(k==KeyEvent.VK_M && (mode==Mode.PAUSE || mode==Mode.LOST || mode==Mode.WON)) {
                     menu();
-                } else if (k == KeyEvent.VK_SPACE && (mode == Mode.TITLE || mode == Mode.LOST)) {
+                } else if (k == KeyEvent.VK_SPACE && (mode == Mode.TITLE || mode == Mode.LOST || mode == Mode.WON)) {
                     startRun();
                 } else if (k == KeyEvent.VK_P || k == KeyEvent.VK_ESCAPE) {
                     if (mode == Mode.RUN) mode = Mode.PAUSE;
@@ -566,6 +581,7 @@ public class Main extends JPanel {
         ticks=scroll=kills=shield=boost=cooldown=warning=weaponTime=0;
         weapon=null;
         stormClock=0; nextStorm=FIRST_WHITEOUT_METER;
+        campaignStage=clearTicks=clearBonus=0; campaignArena=false; arenaPlayerX=360; enemyBolts.clear();
         nextBoss=500;
         nextRow=200;
         row(555,1); row(755,2);
@@ -611,7 +627,7 @@ public class Main extends JPanel {
         Entity f=new Entity(monsters[type], edge==0 ? -40 : edge==1 ? W+40 : 70+random.nextInt(580),
             edge<2 ? 110+random.nextInt(470) : edge==2 ? -40 : H+40);
         if(boss) { f.x=W/2; f.y=0; warning=105; }
-        f.hp=boss ? 12 : type>=6 ? 3 : type==0 || type==3 ? 1 : 2;
+        f.hp=boss ? 12+3*campaignStage : (type>=6 ? 3 : type==0 || type==3 ? 1 : 2)+campaignStage/3;
         foes.add(f);
         if (boss) audio.effect("boss_appearance");
         else if (type==5) audio.effect("wendigo_screech");
@@ -634,30 +650,32 @@ public class Main extends JPanel {
     void throwBall() {
         double scale = viewScale();
         if (scale <= 0) return;
-        double dx = (mouseX - getWidth()/2.0)/scale + W/2.0 - player;
+        double dx = (mouseX - getWidth()/2.0)/scale + W/2.0 - playerX();
         double dy = (mouseY - getHeight()/2.0)/scale + H/2.0 - Y;
         String kind=weapon!=null?weapon:starter;
-        int triple=weapon==null ? tripleSpread(rank(Upgrade.TRIPLE),volleys) : 0;
-        int spread=SCATTER.equals(kind)?1+triple:triple;
-        if(weapon==null) volleys++;
-        double speed=(LANCE.equals(kind)?24:FROST.equals(kind)?12:SCATTER.equals(kind)?19:14)+2*rank(Upgrade.VELOCITY);
+        boolean scatter=SCATTER.equals(starter);
+        int triple=tripleSpread(rank(Upgrade.TRIPLE),volleys++);
+        int spread=scatter?1+triple:triple;
+        double speed=(scatter?19:14)+(LANCE.equals(kind)?10:0)+2*rank(Upgrade.VELOCITY);
         for(int i=-spread;i<=spread;i++) {
-            double angle=Math.atan2(dy,dx)+i*(SCATTER.equals(kind)?.30:.24);
-            Entity b=new Entity(kind,player,Y);
+            double angle=Math.atan2(dy,dx)+i*(scatter?.30:.24);
+            Entity b=new Entity(kind,playerX(),Y);
+            b.scatter=scatter;
             if(LANCE.equals(kind)) b.pierced=new java.util.HashSet<>();
             b.vx=speed*Math.cos(angle);
             b.vy=speed*Math.sin(angle);
             balls.add(b);
         }
-        cooldown=Math.max(1,FROST.equals(kind)?22:LANCE.equals(kind)?14:SCATTER.equals(kind)?
+        cooldown=Math.max(1,scatter?
             (boost>0?10-rank(Upgrade.FIRE)/2:20-rank(Upgrade.FIRE)):
             (boost>0?5-rank(Upgrade.FIRE)/2:11-rank(Upgrade.FIRE)));
     }
 
-    void hurt(String sound) {
+    void hurt(String sound) { hurt(sound,1); }
+    void hurt(String sound,int amount) {
         if(shield>0 || boost>0) return;
-        burst(player,Y,RED);
-        lives--;
+        burst(playerX(),Y,RED);
+        lives=Math.max(0,lives-amount);
         audio.effect(lives==0 ? "game_over" : sound);
         shield=85+30*rank(Upgrade.GUARD);
         if(lives==0) { mode=Mode.LOST; aiming=false; saveProgress(); }
@@ -686,6 +704,109 @@ public class Main extends JPanel {
         }
         burst(b.x,b.y,ICE_BLUE);
     }
+    void stepSoloShots() {
+        if(cooldown==0 && aiming) throwBall();
+        for(Entity b:balls) {
+            b.x+=b.vx; b.y+=b.vy;
+            int damage=(1+rank(Upgrade.POWER))*(doubleDamage?2:1);
+            if(LANCE.equals(b.name)) {
+                for(Entity f:foes) {
+                    if(!canHit(f,b) || !b.pierced.add(f)) continue;
+                    damageSolo(f,damage+1);
+                    burst(f.x,f.y,MINT);
+                    if(b.pierced.size()==3) { b.age=100; break; }
+                }
+                continue;
+            }
+            if(FROST.equals(b.name)) {
+                if(b.age>=(b.scatter?SCATTER_LIFETIME-1:24) || foes.stream().anyMatch(f->canHit(f,b))) frostBurst(b,damage);
+                continue;
+            }
+            for(Entity f:foes) {
+                if(!canHit(f,b)) continue;
+                int radius=20*rank(Upgrade.BLAST);
+                for(Entity target:foes) {
+                    if(target.hp<=0 || (target!=f && target.distance(f.x,f.y)>=radius)) continue;
+                    damageSolo(target,target==f ? damage : Math.max(1,damage/2));
+                }
+                burst(b.x,b.y,f.hp==0 ? RED:Color.WHITE);
+                b.age=100;
+                break;
+            }
+        }
+        balls.removeIf(b->++b.age>((b.scatter||SCATTER.equals(b.name))?SCATTER_LIFETIME:65));
+    }
+    void beginCampaign() {
+        int i=campaignStage,n=bossCount(i);
+        course.clear(); foes.clear(); balls.clear(); trail.clear(); flakes.clear(); enemyBolts.clear();
+        boost=warning=stormClock=0; nextStorm=stageGate(i)+1;
+        campaignArena=true; arenaPlayerX=360; drift=0; arenaPeriod=Math.max(124,180-i*5); arenaDamage=2+i/4;
+        for(int j=0;j<n;j++) {
+            int k=(i+j)%BOSS_NAMES.length; double anchor=W*(j+1.0)/(n+1);
+            Entity f=new Entity(monsters[BOSS_TYPES[k]],anchor,BOSS_Y);
+            f.elite=true; f.bossName=BOSS_NAMES[k]; f.anchor=anchor; f.hp=f.maxHp=140+45*i;
+            f.attack=(i+j)%3; f.clock=-45-j*24; f.lock=360;
+            foes.add(f);
+        }
+        audio.effect("boss_appearance"); saveProgress();
+    }
+    double[] strikeLanes(Entity f) {
+        return java.util.stream.DoubleStream.of(f.lock,f.lock-130,f.lock+130)
+            .filter(lane->lane>=38 && lane<=682).toArray();
+    }
+    void clearCampaign() {
+        clearBonus=stageBonus(campaignStage++);
+        campaignArena=false; enemyBolts.clear(); balls.clear(); foes.clear(); flakes.clear(); course.clear();
+        clearTicks=150; coins+=clearBonus; lives=Math.min(maxHealth(),lives+2); shield=120; drift=0;
+        nextRow=scroll+200; nextBoss=scroll/10+500;
+        if(campaignStage==STAGE_COUNT) { mode=Mode.WON; aiming=false; }
+        saveProgress(); audio.effect("checkpoint");
+    }
+    void stepCampaign() {
+        ticks++;
+        if(shield>0) shield--;
+        if(cooldown>0) cooldown--;
+        if(weaponTime>0 && --weaponTime==0) weapon=null;
+        int direction=(keys[39]||keys['D']?1:0)-(keys[37]||keys['A']?1:0);
+        drift=.68*drift+2.6*(1+.12*rank(Upgrade.SPEED))*direction;
+        arenaPlayerX=Math.max(38,Math.min(682,arenaPlayerX+drift));
+        for(Entity p:flakes) { p.x+=p.vx; p.y+=p.vy; p.vy+=.16; }
+        flakes.removeIf(p->++p.age>17);
+        stepSoloShots();
+        foes.removeIf(f->f.hp<=0);
+        if(foes.isEmpty()) { clearCampaign(); return; }
+        for(Entity f:foes) {
+            f.age++; if(f.hit>0) f.hit--; if(f.frozen>0) f.frozen--;
+            int t=++f.clock;
+            if(t==1) f.lock=arenaPlayerX;
+            if(f.attack==1 && t>=45 && t<85) {
+                double p=t<60?(t-45)/15.0:t<68?1:1-(t-68)/17.0;
+                f.x=f.anchor+(Math.max(55,Math.min(665,f.lock))-f.anchor)*p;
+                f.y=BOSS_Y+(Y-BOSS_Y)*p;
+                if(t>=53 && t<=73 && f.distance(arenaPlayerX,Y)<43) hurt("player_hit",arenaDamage+1);
+            } else { f.x=f.anchor; f.y=BOSS_Y; }
+            if(f.attack==0 && t==45) {
+                double angle=Math.atan2(Y-f.y,f.lock-f.x),speed=(4.5+campaignStage*.35)*(1-.035*rank(Upgrade.SLOW));
+                int spread=2+campaignStage/5;
+                for(int j=-spread;j<=spread;j++) {
+                    double theta=angle+j*.21;
+                    Entity b=new Entity("enemyBolt",f.x,f.y); b.vx=Math.cos(theta)*speed; b.vy=Math.sin(theta)*speed;
+                    enemyBolts.add(b);
+                }
+            }
+            if(f.attack==2 && t==50) for(double lane:strikeLanes(f)) {
+                burst(lane,Y,ICE_BLUE);
+                if(Math.abs(arenaPlayerX-lane)<38) hurt("player_hit",arenaDamage);
+            }
+            if(t>=arenaPeriod) { f.clock=0; f.attack=(f.attack+1)%3; }
+            if(mode==Mode.LOST) return;
+        }
+        for(Entity b:enemyBolts) {
+            b.x+=b.vx; b.y+=b.vy;
+            if(b.distance(arenaPlayerX,Y)<23) { hurt("player_hit",arenaDamage); b.y=800; }
+        }
+        enemyBolts.removeIf(b->b.x<=0||b.x>=W||b.y<=95||b.y>=H);
+    }
     void step() {
         if(arena!=null) { arena.step(); return; }
         if(adStart!=0 && System.nanoTime()-adStart>=AD_DURATION) {
@@ -694,9 +815,17 @@ public class Main extends JPanel {
             audio.effect("checkpoint");
         }
         if(mode!=Mode.RUN) return;
+        if(clearTicks>0) {
+            if(--clearTicks==0) { row(555,1); row(755,2); spawn(0); spawn(3); }
+            return;
+        }
+        if(campaignArena) { stepCampaign(); return; }
         ticks++;
-        int level=Math.min(8,scroll/3000);
+        int level=Math.min(8,scroll/3000)+Math.min(4,campaignStage/2);
         int speed=4+level/3+(boost>0 ? 4 : 0);
+        if(campaignStage<STAGE_COUNT && scroll+speed>=stageGate(campaignStage)*10) {
+            scroll=stageGate(campaignStage)*10; best=Math.max(best,scroll/10); beginCampaign(); return;
+        }
         scroll+=speed;
         stepWeather();
         best=Math.max(best,scroll/10);
@@ -750,36 +879,7 @@ public class Main extends JPanel {
         foes.removeIf(f -> !f.boss() && Math.abs(f.x-player)>W);
         if(foes.isEmpty() || (ticks%enemyInterval(level)==0 && foes.size()<enemyLimit(level)))
             spawn(random.nextInt(Math.min(8,4+level)));
-        if(cooldown==0 && aiming) throwBall();
-        for(Entity b:balls) {
-            b.x+=b.vx; b.y+=b.vy;
-            int damage=(1+rank(Upgrade.POWER))*(doubleDamage?2:1);
-            if(LANCE.equals(b.name)) {
-                for(Entity f:foes) {
-                    if(!canHit(f,b) || !b.pierced.add(f)) continue;
-                    damageSolo(f,damage+1);
-                    burst(f.x,f.y,MINT);
-                    if(b.pierced.size()==3) { b.age=100; break; }
-                }
-                continue;
-            }
-            if(FROST.equals(b.name)) {
-                if(b.age>=24 || foes.stream().anyMatch(f->canHit(f,b))) frostBurst(b,damage);
-                continue;
-            }
-            for(Entity f:foes) {
-                if(!canHit(f,b)) continue;
-                int radius=20*rank(Upgrade.BLAST);
-                for(Entity target:foes) {
-                    if(target.hp<=0 || (target!=f && target.distance(f.x,f.y)>=radius)) continue;
-                    damageSolo(target,target==f ? damage : Math.max(1,damage/2));
-                }
-                burst(b.x,b.y,f.hp==0 ? RED:Color.WHITE);
-                b.age=100;
-                break;
-            }
-        }
-        balls.removeIf(b->++b.age>(SCATTER.equals(b.name)?SCATTER_LIFETIME:65));
+        stepSoloShots();
         foes.removeIf(f->f.hp<=0);
         for(Entity f:foes) {
             double slow=1-.06*rank(Upgrade.SLOW);
@@ -955,11 +1055,35 @@ public class Main extends JPanel {
             g.dispose();
             return;
         }
-        slope(g);
+        if(campaignArena) {
+            g.setPaint(new GradientPaint(0,0,new Color(16,27,53),0,H,new Color(86,115,136)));
+            g.fillRect(0,0,W,H);
+            g.setColor(new Color(144,182,211,51));
+            for(int i=0;i<8;i++) { g.fillRect(0,120+i*85,W,1); g.fillRect(i*96,95,1,H-95); }
+            g.setColor(new Color(119,211,237,102)); g.fillRect(0,95,12,H-95); g.fillRect(708,95,12,H-95);
+            for(Entity f:foes) {
+                int t=f.clock;
+                if(t<1||t>65) continue;
+                if(f.attack==1) {
+                    g.setColor(new Color(255,66,99,t<45?73:140)); g.fillRect((int)f.lock-31,110,62,Y-70);
+                }
+                if(f.attack==2) for(double lane:strikeLanes(f)) {
+                    g.setColor(t<50?new Color(255,182,92,85):new Color(198,243,255,153));
+                    g.fillOval((int)lane-38,Y-23,76,46);g.setColor(GOLD);g.setStroke(new BasicStroke(2));g.drawOval((int)lane-38,Y-23,76,46);
+                }
+                if(f.attack==0&&t<45) {
+                    g.setColor(new Color(135,223,255,153));g.setStroke(new BasicStroke(2));g.drawLine((int)f.x,(int)f.y,(int)f.lock,Y);
+                }
+            }
+            for(Entity b:enemyBolts) {
+                g.setColor(RED);g.fillOval((int)b.x-11,(int)b.y-11,22,22);
+                g.setColor(ICE_BLUE);g.fillOval((int)b.x-7,(int)b.y-7,14,14);
+            }
+        } else slope(g);
         for(Entity f:foes) {
             int x=(int)f.x,y=(int)f.y;
             int size=f.boss()?106:64;
-            if(f.age%115>=78 && f.age%115<98) {
+            if(!f.elite && f.age%115>=78 && f.age%115<98) {
                 g.setColor(RED); g.setStroke(new BasicStroke(3));
                 g.drawLine(x,y,x+(int)(17*f.vx),y+(int)(17*f.vy));
                 label(g,"!",x,y-size/2,24,RED);
@@ -970,12 +1094,17 @@ public class Main extends JPanel {
                 g.setColor(ICE_BLUE); g.setStroke(new BasicStroke(2));
                 g.drawOval(x-size/2,y-size/2,size,size);
             }
-            if(f.hp>1 || f.boss()) {
+            if(f.elite) {
+                g.setColor(INK);g.fillRoundRect(x-49,y+size/2,98,9,5,5);
+                g.setColor(RED);g.fillRoundRect(x-47,y+size/2+2,94*f.hp/f.maxHp,5,3,3);
+                label(g,f.bossName,x,y-60,12,GOLD);
+                if(f.clock>0&&f.clock<66) label(g,ATTACKS[f.attack],x,y+size/2+22,12,f.attack==0?ICE_BLUE:GOLD);
+            } else if(f.hp>1 || f.boss()) {
                 g.setColor(RED);
                 for(int i=0;i<f.hp;i++) g.fillRect(x-f.hp*3+i*6,y+size/2,5,5);
             }
         }
-        int x=(int)player;
+        int x=(int)playerX();
         if(boost>0 || shield>0) {
             g.setColor(boost>0 ? MINT:GOLD); g.setStroke(new BasicStroke(3));
             g.drawOval(x-31,Y-31,62,62);
@@ -984,11 +1113,12 @@ public class Main extends JPanel {
         g.drawImage(art.get("skier"),x-16,Y-23,32,46,null);
         g.rotate(-drift*.034,x,Y);
         for(Entity b:balls) {
-            if(SCATTER.equals(b.name)) {
+            if(SCATTER.equals(b.name)||b.scatter) {
                 Graphics2D shard=(Graphics2D)g.create();
                 shard.translate(b.x,b.y); shard.rotate(Math.atan2(b.vy,b.vx));
+                if(FROST.equals(b.name)) shard.scale(1.55,1.55);else if(LANCE.equals(b.name)) shard.scale(1.35,.85);
                 Polygon crystal=new Polygon(new int[]{11,-6,-10,-6},new int[]{0,-5,0,5},4);
-                shard.setColor(SCATTER_BLUE); shard.fillPolygon(crystal);
+                shard.setColor(FROST.equals(b.name)?ICE_BLUE:LANCE.equals(b.name)?MINT:SCATTER_BLUE); shard.fillPolygon(crystal);
                 shard.setColor(INK); shard.setStroke(new BasicStroke(1.5f)); shard.drawPolygon(crystal);
                 shard.setColor(Color.WHITE); shard.fillRect(-5,-1,12,2);
                 shard.dispose();
@@ -998,7 +1128,7 @@ public class Main extends JPanel {
                 bolt.setColor(MINT); bolt.fillRoundRect(-13,-3,24,6,5,5);
                 bolt.dispose();
             } else {
-                int size=FROST.equals(b.name)?12:8, bx=(int)b.x,by=(int)b.y;
+                int size=FROST.equals(b.name)?15:8, bx=(int)b.x,by=(int)b.y;
                 g.setColor(INK); g.fillOval(bx-size,by-size,size*2,size*2);
                 g.setColor(FROST.equals(b.name)?ICE_BLUE:Color.WHITE);
                 g.fillOval(bx-size+2,by-size+2,size*2-4,size*2-4);
@@ -1014,7 +1144,7 @@ public class Main extends JPanel {
                 new Color[]{new Color(9,16,31,0),new Color(9,16,31,(int)(storm*232))}));
             g.fillRect(0,0,W,H);
         }
-        int snowCount=snowDensity(scroll/10)+(int)(180*storm);
+        int snowCount=campaignArena?28:snowDensity(scroll/10)+(int)(180*storm);
         int wind=ticks/3+(int)(90*storm);
         Color thickSnow=new Color(227,239,255,208);
         for(int i=0;i<snowCount;i++) {
@@ -1042,30 +1172,44 @@ public class Main extends JPanel {
             label(g,"COINS "+coins,91,82,16,GOLD);
             g.setColor(INK); g.fillRoundRect(234,60,252,32,10,10);
             if(weapon!=null)
-                label(g,(LANCE.equals(weapon)?"ICE LANCE":"FROST BOMB")+"  "+((weaponTime+59)/60)+"s",360,82,16,weaponColor(weapon));
+                label(g,(SCATTER.equals(starter)?"SCATTER":"SNOWBALL")+" + "+(LANCE.equals(weapon)?"PIERCE":"FROST")+" "+((weaponTime+59)/60)+"s",360,82,15,weaponColor(weapon));
             else label(g,SCATTER.equals(starter)?"ICE SCATTERGUN":"SNOWBALL",360,82,16,SCATTER.equals(starter)?SCATTER_BLUE:Color.WHITE);
             if(doubleDamage) {
                 g.setColor(INK); g.fillRoundRect(550,60,158,32,10,10);
                 label(g,"2x DAMAGE",629,82,16,MINT);
             }
-            if(stormClock>0) {
+            if(campaignArena) {
+                g.setColor(INK);g.fillRoundRect(150,98,420,34,10,10);
+                label(g,"BOSS ARENA "+(campaignStage+1)+" / "+STAGE_COUNT+"  •  "+foes.size()+" REMAIN",360,121,18,GOLD);
+            } else if(stormClock>0) {
                 g.setColor(INK); g.fillRoundRect(218,98,284,34,10,10);
                 label(g,stormClock>STORM_LENGTH?"WHITEOUT IN "+((stormClock-STORM_LENGTH+59)/60)+"s":"WHITEOUT",
                     360,121,18,stormClock>STORM_LENGTH?GOLD:ICE_BLUE);
+            }
+            if(!campaignArena&&clearTicks==0&&mode!=Mode.WON) {
+                g.setColor(INK);g.fillRoundRect(170,660,380,34,10,10);
+                label(g,"STAGE "+(campaignStage+1)+"/"+STAGE_COUNT+"  •  BOSS AT "+stageGate(campaignStage)+" m",360,682,16,GOLD);
             }
             if(warning>0 || boost>0 || shield>0) {
                 g.setColor(INK); g.fillRect(177,704,366,38);
                 label(g,warning>0?"THE DEVOURER HAS AWOKEN":boost>0?"RAPID FIRE  /  INVINCIBLE":"SHIELDED",
                     360,730,19,warning>0?Color.PINK:MINT);
             }
+            if(clearTicks>0&&mode!=Mode.WON) {
+                g.setColor(new Color(8,12,29,238));g.fillRoundRect(65,240,590,245,10,10);
+                label(g,"STAGE "+campaignStage+" CLEARED!",360,310,42,MINT);
+                label(g,"+"+clearBonus+" COINS   /   UP TO +2 LIFE",360,360,22,GOLD);
+                label(g,"Next boss at "+stageGate(campaignStage)+" meters",360,407,20,Color.WHITE);
+            }
             if(mode!=Mode.RUN) {
-                boolean lost=mode==Mode.LOST;
+                boolean lost=mode==Mode.LOST,won=mode==Mode.WON;
                 g.setColor(new Color(8,12,29,222)); g.fillRect(0,210,W,340);
                 lights(g,216);
-                label(g,lost?"SILENT NIGHT":"PAUSED",360,327,50,Color.WHITE);
+                label(g,won?"MOUNTAIN CONQUERED":lost?"SILENT NIGHT":"PAUSED",360,327,won?36:50,Color.WHITE);
                 label(g,scroll/10+" m    /    "+kills+" kills",360,382,22,GOLD);
+                if(won) label(g,"11/11 STAGES  •  +"+clearBonus+" COINS",360,410,19,MINT);
                 button(g,MENU,"M  /  MAIN MENU",GOLD,INK);
-                label(g,lost?"SPACE to retry":"P to resume",360,449,22,MINT);
+                label(g,lost||won?"SPACE to retry":"P to resume",360,449,22,MINT);
             }
         }
         g.dispose();

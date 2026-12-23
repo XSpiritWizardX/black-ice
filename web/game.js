@@ -200,7 +200,7 @@ function bindStick(id){
 bindStick('move')
 bindStick('aim')
 $('quit').onclick=()=>soloActive?exitSolo():leave()
-$('pause').onclick=()=>soloKey({key:run.lives?'p':'enter'})
+$('pause').onclick=()=>soloKey({key:run.lives&&!run.won?'p':'enter'})
 ice.onpointermove=e=>{
   if(e.pointerId!==targetId) return
   const rect=ice.getBoundingClientRect()
@@ -209,7 +209,7 @@ ice.onpointermove=e=>{
 }
 ice.onpointerdown=e=>{
   if(e.button!==0 || aimId!==null || targetId!==null) return
-  if(soloActive&&(run.paused||!run.lives)){
+  if(soloActive&&(run.paused||!run.lives||run.won)){
     const rect=ice.getBoundingClientRect()
     const px=(e.clientX-rect.left)*720/rect.width,py=(e.clientY-rect.top)*760/rect.height
     if(px>=220&&px<=500&&py>=475&&py<=523) exitSolo()

@@ -31,7 +31,7 @@ const maxUpgradeRank=10
 const upgradePrice=(i,rank)=>Math.round(upgrades[i][2]*1.5**rank)
 const coinRadius=rank=>72+16*rank
 const enemyLimit=level=>9+2*level
-const enemyInterval=level=>42-3*level
+const enemyInterval=level=>Math.max(12,42-3*level)
 const killReward=boss=>boss?8:1
 const tripleSpread=(rank,volley)=>{
   if(!rank) return 0
@@ -322,7 +322,12 @@ function stormStrength(r){
   if(t<=0||t>stormLength) return 0
   return Math.min(1,(stormLength-t)/35,t/35)
 }
-const weaponPickup={lance:'ICE LANCE',frost:'FROST BOMB'}
+const weaponPickup={lance:'PIERCING ICE',frost:'FROST BURST'}
+const stageCount=11, stageGate=i=>10_000+2_500*i, stageBonus=i=>100+50*i
+const bossRoster=[['Mountain Devourer',8],['Frostbound Wendigo',5],['Glacial Golem',7],['Corrupted Yeti',6]]
+const bossCount=i=>Math.min(4,1+Math.floor(i/3))
+const attacks=['ICE SHARDS','DEVOURER CHARGE','FALLING ICE']
+const arenaY=305, bossY=195
 const weaponColor={lance:'#77ffd3',frost:'#b7d7ff',scatter:'#8ee6ff'}
 const scatterLifetime=15
 const kindColor=kind=>weaponColor[kind]||WHITE
@@ -346,7 +351,7 @@ function spawn(type){
   const edge=rand(4),boss=type===8
   run.foes.push({type,boss,x:boss?360:edge<2?edge*800-40:70+rand(580),
     y:boss?0:edge<2?110+rand(470):edge===2?-40:800,
-    hp:boss?12:type>=6?3:type===0||type===3?1:2,age:0,hit:0})
+    hp:boss?12+3*(run.stage||0):(type>=6?3:type===0||type===3?1:2)+Math.floor((run.stage||0)/3),age:0,hit:0})
   if(boss){run.warning=105;sound('boss_appearance')}
   if(type===5) sound('wendigo_screech')
 }
@@ -356,7 +361,7 @@ function startSolo(){
   cancelAnimationFrame(frameId)
   if(!selectPlayer()) return
   run={camera:0,warning:0,trail:[],flakes:[],lives:3+profile.levels[5],scroll:0,t:0,kills:0,drift:0,next:200,boss:5000,
-    boost:0,shield:0,cool:0,volleys:0,starter:profile.starter,weapon:null,weaponTime:0,stormClock:0,nextStorm:firstWhiteoutMeter,course:[],foes:[],shots:[],double:profile.bonus}
+    boost:0,shield:0,cool:0,volleys:0,starter:profile.starter,weapon:null,weaponTime:0,stormClock:0,nextStorm:firstWhiteoutMeter,stage:0,clearTicks:0,encounter:null,won:false,course:[],foes:[],shots:[],double:profile.bonus}
   profile.bonus=false
   save()
   row(555,1); row(755,2); spawn(0); spawn(3)
@@ -390,9 +395,9 @@ function exitSolo(){
 function soloKey(e){
   if(e.repeat) return
   const key=e.key.toLowerCase()
-  if(key==='m'&&(run.paused||!run.lives)) return exitSolo()
-  if((key==='enter'||key===' ')&&!run.lives) return startSolo()
-  if((key==='p'||key==='escape')&&run.lives){
+  if(key==='m'&&(run.paused||!run.lives||run.won)) return exitSolo()
+  if((key==='enter'||key===' ')&&(!run.lives||run.won)) return startSolo()
+  if((key==='p'||key==='escape')&&run.lives&&!run.won){
     clearControls()
     run.paused=!run.paused
     if(run.paused){ tracks.pause(); save() }
@@ -401,14 +406,15 @@ function soloKey(e){
   keys.add(key)
 }
 window.addEventListener('blur',()=>{
-  if(soloActive && run.lives){run.paused=true;tracks.pause();save()}
+  if(soloActive && run.lives&&!run.won){run.paused=true;tracks.pause();save()}
 })
 window.addEventListener('pagehide',()=>{if(soloActive) save()})
-function hurt(effect){
+function hurt(effect,amount=1){
   if(run.shield||run.boost) return
-  burst(360,305,RED)
+  burst(run.encounter?.px??360,305,RED)
   run.shield=85+30*profile.levels[9]
-  if(--run.lives===0){
+  run.lives=Math.max(0,run.lives-amount)
+  if(run.lives===0){
     save()
     music('no_escape_from_the_mountain')
     sound('game_over')
@@ -436,9 +442,138 @@ function frostBurst(r,b,damage){
   }
   burst(b.x,b.y,weaponColor.frost)
 }
+function stepSoloShots(r,L,px=360,py=305){
+  if(fire&&!r.cool){
+    const kind=r.weapon||(r.starter==='scatter'?'scatter':null),scatter=r.starter==='scatter'
+    const triple=tripleSpread(L[6],r.volleys++)
+    const spread=scatter?1+triple:triple
+    for(let j=-spread;j<=spread;j++){
+      const angle=Math.atan2(y-py,x-px)+j*(scatter?.30:.24)
+      const v=(scatter?19:14)+(kind==='lance'?10:0)+2*L[7]
+      r.shots.push({x:px,y:py,vx:v*Math.cos(angle),vy:v*Math.sin(angle),age:0,kind,scatter,hits:kind==='lance'?new Set():null})
+    }
+    r.cool=Math.max(1,(scatter?(r.boost?10-Math.floor(L[3]/2):20-L[3]):r.boost?5-Math.floor(L[3]/2):11-L[3]))
+  }
+  for(const b of r.shots){
+    b.x+=b.vx; b.y+=b.vy
+    const hit=r.foes.find(f=>canHit(f,b))
+    const damage=(1+L[2])*(r.double?2:1)
+    if(b.kind==='lance'){
+      for(const f of r.foes){
+        if(!canHit(f,b)||b.hits.has(f)) continue
+        b.hits.add(f)
+        damageSolo(r,f,damage+1)
+        burst(f.x,f.y,weaponColor.lance)
+        if(b.hits.size===3){b.age=100;break}
+      }
+      continue
+    }
+    if(b.kind==='frost'){
+      if(hit||b.age>=(b.scatter?scatterLifetime-1:24)) frostBurst(r,b,damage)
+      continue
+    }
+    if(!hit) continue
+    b.age=100
+    for(const f of r.foes){
+      if(f.hp<=0||(f!==hit&&distance(hit,f)>=20*L[8])) continue
+      damageSolo(r,f,f===hit?damage:Math.max(1,Math.floor(damage/2)))
+    }
+    burst(hit.x,hit.y,hit.hp<=0?RED:kindColor(b.kind))
+  }
+  r.shots=r.shots.filter(b=>++b.age<=(b.scatter||b.kind==='scatter'?scatterLifetime:65))
+}
+
+// Campaign arenas stop the slope entirely. Every boss stays in the arena,
+// telegraphs its next move, and cycles through three distinct attacks.
+function beginCampaign(r){
+  const i=r.stage,n=bossCount(i)
+  r.course=[];r.foes=[];r.shots=[];r.trail=[];r.flakes=[]
+  r.boost=r.warning=r.stormClock=0
+  r.nextStorm=stageGate(i)+1
+  r.drift=0
+  r.encounter={px:360,bolts:[],tick:0,period:Math.max(124,180-i*5),damage:2+Math.floor(i/4)}
+  originX=360;updateAim()
+  for(let j=0;j<n;j++){
+    const [name,type]=bossRoster[(i+j)%bossRoster.length],anchor=720*(j+1)/(n+1)
+    const hp=140+45*i
+    r.foes.push({name,type,boss:true,elite:true,x:anchor,y:bossY,anchor,hp,maxHp:hp,age:0,hit:0,
+      attack:(i+j)%3,clock:-45-j*24,lock:360})
+  }
+  // Always give the first arena the same easy-to-learn opening sequence.
+  sound('boss_appearance');music('the_devourer_awakens');save()
+}
+function strikeLanes(f){
+  return [f.lock,f.lock-130,f.lock+130].filter(lane=>lane>=38&&lane<=682)
+}
+function clearCampaign(r,L){
+  const i=r.stage,bonus=stageBonus(i)
+  r.stage++;r.encounter=null;r.shots=[];r.foes=[];r.course=[];r.flakes=[]
+  r.clearBonus=bonus;r.clearTicks=150;r.won=r.stage===stageCount
+  r.lives=Math.min(3+L[5],r.lives+2);r.shield=120;r.drift=0
+  profile.coins+=bonus
+  r.next=r.scroll+200;r.boss=r.scroll+5000
+  originX=360;updateAim()
+  save();sound('checkpoint')
+  music(r.won?'midnight_on_the_mountain':'corrupted_christmas')
+}
+function stepCampaign(r,L){
+  const a=r.encounter
+  r.t++;a.tick++
+  for(const prop of ['shield','cool']) if(r[prop]) r[prop]--
+  if(r.weaponTime>0&&--r.weaponTime===0) r.weapon=null
+  r.drift=.68*r.drift+2.6*(1+.12*L[0])*(down('d','arrowright')-down('a','arrowleft'))
+  a.px=Math.max(38,Math.min(682,a.px+r.drift))
+  originX=a.px;updateAim()
+  for(const p of r.flakes){p.x+=p.vx;p.y+=p.vy;p.vy+=.16}
+  r.flakes=r.flakes.filter(p=>++p.age<=17)
+  stepSoloShots(r,L,a.px,arenaY)
+  r.foes=r.foes.filter(f=>f.hp>0)
+  if(!r.foes.length){clearCampaign(r,L);return}
+  for(const f of r.foes){
+    f.age++;if(f.hit) f.hit--;if(f.frozen>0) f.frozen--
+    const t=++f.clock
+    if(t===1) f.lock=a.px
+    // Advance only along fixed, bounded attack paths; never drift offscreen.
+    if(f.attack===1&&t>=45&&t<85){
+      const p=t<60?(t-45)/15:t<68?1:1-(t-68)/17
+      f.x=f.anchor+(Math.max(55,Math.min(665,f.lock))-f.anchor)*p
+      f.y=bossY+(arenaY-bossY)*p
+      if(t>=53&&t<=73&&Math.hypot(f.x-a.px,f.y-arenaY)<43) hurt('player_hit',a.damage+1)
+    } else { f.x=f.anchor;f.y=bossY }
+    if(f.attack===0&&t===45){
+      const angle=Math.atan2(arenaY-f.y,f.lock-f.x),speed=(4.5+r.stage*.35)*(1-.035*L[1])
+      for(let j=-2-Math.floor(r.stage/5);j<=2+Math.floor(r.stage/5);j++){
+        const theta=angle+j*.21
+        a.bolts.push({x:f.x,y:f.y,vx:Math.cos(theta)*speed,vy:Math.sin(theta)*speed})
+      }
+    }
+    if(f.attack===2&&t===50){
+      for(const lane of strikeLanes(f)){
+        burst(lane,arenaY,weaponColor.frost)
+        if(Math.abs(a.px-lane)<38) hurt('player_hit',a.damage)
+      }
+    }
+    if(t>=a.period){f.clock=0;f.attack=(f.attack+1)%3}
+    if(!r.lives) return
+  }
+  for(const b of a.bolts){
+    b.x+=b.vx;b.y+=b.vy
+    if(Math.hypot(b.x-a.px,b.y-arenaY)<23){hurt('player_hit',a.damage);b.y=800}
+  }
+  a.bolts=a.bolts.filter(b=>b.x>0&&b.x<720&&b.y>95&&b.y<760)
+}
 function stepSolo(){
-  const r=run,L=profile.levels,level=Math.min(8,Math.floor(r.scroll/3000))
+  const r=run,L=profile.levels,level=Math.min(8,Math.floor(r.scroll/3000))+Math.min(4,Math.floor(r.stage/2))
+  if(r.won||!r.lives) return
+  if(r.clearTicks>0){
+    if(--r.clearTicks===0){row(555,1);row(755,2);spawn(0);spawn(3)}
+    return
+  }
+  if(r.encounter){stepCampaign(r,L);return}
   const speed=4+Math.floor(level/3)+(r.boost?4:0)
+  if(r.stage<stageCount&&r.scroll+speed>=stageGate(r.stage)*10){
+    r.scroll=stageGate(r.stage)*10;profile.best=Math.max(profile.best,r.scroll/10);beginCampaign(r);return
+  }
   r.t++
   r.scroll+=speed
   stepWeather(r)
@@ -479,45 +614,7 @@ function stepSolo(){
   if(r.scroll>=r.boss){spawn(8);r.boss+=5000}
   r.foes=r.foes.filter(f=>f.boss||Math.abs(f.x-360)<720)
   if(!r.foes.length||(!(r.t%enemyInterval(level))&&r.foes.length<enemyLimit(level))) spawn(rand(Math.min(8,4+level)))
-  if(fire&&!r.cool){
-    const kind=r.weapon||(r.starter==='scatter'?'scatter':null)
-    const triple=r.weapon?0:tripleSpread(L[6],r.volleys)
-    const spread=kind==='scatter'?1+triple:triple
-    if(!r.weapon) r.volleys++
-    for(let j=-spread;j<=spread;j++){
-      const angle=Math.atan2(y-305,x-360)+j*(kind==='scatter'?.30:.24)
-      const v=(kind==='lance'?24:kind==='frost'?12:kind==='scatter'?19:14)+2*L[7]
-      r.shots.push({x:360,y:305,vx:v*Math.cos(angle),vy:v*Math.sin(angle),age:0,kind,hits:kind==='lance'?new Set():null})
-    }
-    r.cool=Math.max(1,kind==='frost'?22:kind==='lance'?14:kind==='scatter'?(r.boost?10-Math.floor(L[3]/2):20-L[3]):r.boost?5-Math.floor(L[3]/2):11-L[3])
-  }
-  for(const b of r.shots){
-    b.x+=b.vx; b.y+=b.vy
-    const hit=r.foes.find(f=>canHit(f,b))
-    const damage=(1+L[2])*(r.double?2:1)
-    if(b.kind==='lance'){
-      for(const f of r.foes){
-        if(!canHit(f,b)||b.hits.has(f)) continue
-        b.hits.add(f)
-        damageSolo(r,f,damage+1)
-        burst(f.x,f.y,weaponColor.lance)
-        if(b.hits.size===3){b.age=100;break}
-      }
-      continue
-    }
-    if(b.kind==='frost'){
-      if(hit||b.age>=24) frostBurst(r,b,damage)
-      continue
-    }
-    if(!hit) continue
-    b.age=100
-    for(const f of r.foes){
-      if(f.hp<=0||(f!==hit&&distance(hit,f)>=20*L[8])) continue
-      damageSolo(r,f,f===hit?damage:Math.max(1,Math.floor(damage/2)))
-    }
-    burst(hit.x,hit.y,hit.hp<=0?RED:kindColor(b.kind))
-  }
-  r.shots=r.shots.filter(b=>++b.age<=(b.kind==='scatter'?scatterLifetime:65))
+  stepSoloShots(r,L)
   for(const f of r.foes){
     if(f.hp<=0) continue
     const phase=++f.age%115,slow=1-.06*L[1],d=Math.max(1,distance(f))
@@ -552,6 +649,12 @@ function burst(x,y,color){
 }
 function scene(r){
   g.imageSmoothingEnabled=false
+  if(r.encounter){
+    gradient(0,760,'#101b35','#567388')
+    for(let i=0;i<8;i++){box(0,120+i*85,720,1,'#90b6d333');box(i*96,95,1,665,'#90b6d322')}
+    box(0,95,12,665,'#77d3ed66');box(708,95,12,665,'#77d3ed66')
+    box(0,arenaY+26,720,2,'#a7d7ef44')
+  } else {
   gradient(0,760,'#35373f','#b8b9bd')
   for(let i=0;i<240;i++){
     const x=mod(i*317-Math.round(r.camera),820)-50,y=mod(i*113-r.scroll,860)-50
@@ -561,6 +664,7 @@ function scene(r){
       box(x,y,3+i%14,2,color)
       if(i%7===0) box(x+6,y-3,19,3,color)
     }
+  }
   }
   for(const p of r.trail) for(const dx of [-9,9]) box(Math.trunc(p.x)+dx,p.y,3,10,'#f5f5f59b')
   for(const o of r.course){
@@ -583,9 +687,27 @@ function scene(r){
       picture(o.name,x,y,ramp?46:64)
     }
   }
+  if(r.encounter){
+    for(const f of r.foes){
+      const t=f.clock
+      if(t<1||t>65) continue
+      if(f.attack===1) box(f.lock-31,110,62,arenaY-70,t<45?'#ff426349':'#ff42638c')
+      if(f.attack===2) for(const lane of strikeLanes(f)){
+        oval(lane,arenaY,38,23,t<50?'#ffb65c55':'#c6f3ff99')
+        oval(lane,arenaY,38,23,GOLD,2)
+      }
+      if(f.attack===0&&t<45){
+        g.beginPath();g.moveTo(f.x,f.y);g.lineTo(f.lock,arenaY)
+        g.strokeStyle='#87dfff99';g.lineWidth=2;g.stroke()
+      }
+    }
+    for(const b of r.encounter.bolts){
+      oval(b.x,b.y,11,11,RED);oval(b.x,b.y,7,7,'#bceaff')
+    }
+  }
   for(const f of r.foes){
     const x=Math.trunc(f.x),y=Math.trunc(f.y),size=f.boss?106:64
-    if(f.age%115>=78&&f.age%115<98){
+    if(!f.elite&&f.age%115>=78&&f.age%115<98){
       g.beginPath();g.moveTo(x,y);g.lineTo(x+17*f.vx,y+17*f.vy)
       g.strokeStyle=RED;g.lineWidth=3;g.stroke()
       label('!',x,y-size/2,24,RED)
@@ -593,22 +715,30 @@ function scene(r){
     oval(x,y+24,24,5.5,'#2e102e4b')
     picture(enemies[f.type],x+f.hit%2*4,y+Math.trunc(3*Math.sin(f.age*.3)),size)
     if(f.frozen>0) oval(x,y,Math.round(size*.48),Math.round(size*.48),weaponColor.frost,2)
-    if(f.hp>1||f.boss) for(let i=0;i<f.hp;i++) box(x-f.hp*3+i*6,y+size/2,5,5,RED)
+    if(f.elite){
+      box(x-49,y+size/2,98,9,INK,3)
+      box(x-47,y+size/2+2,94*f.hp/f.maxHp,5,RED,2)
+      label(f.name,x,y-60,12,GOLD)
+      if(f.clock>0&&f.clock<66) label(attacks[f.attack],x,y+size/2+22,12,f.attack===0?'#bceaff':GOLD)
+    } else if(f.hp>1||f.boss) for(let i=0;i<f.hp;i++) box(x-f.hp*3+i*6,y+size/2,5,5,RED)
   }
-  if(r.shield||r.boost) oval(360,305,31,31,r.boost?MINT:GOLD,3)
-  g.save();g.translate(360,305);g.rotate(r.drift*.034)
+  const px=r.encounter?.px??360
+  if(r.shield||r.boost) oval(px,305,31,31,r.boost?MINT:GOLD,3)
+  g.save();g.translate(px,305);g.rotate(r.drift*.034)
   picture('skier',0,0,32,46)
   g.restore()
   for(const b of r.shots){
-    if(b.kind==='scatter'){
+    if(b.kind==='scatter'||b.scatter){
       g.save();g.translate(b.x,b.y);g.rotate(Math.atan2(b.vy,b.vx))
+      if(b.kind==='frost') g.scale(1.55,1.55)
+      else if(b.kind==='lance') g.scale(1.35,.85)
       g.beginPath();g.moveTo(11,0);g.lineTo(-6,-5);g.lineTo(-10,0);g.lineTo(-6,5);g.closePath()
-      g.fillStyle=weaponColor.scatter;g.fill();g.strokeStyle=INK;g.lineWidth=1.5;g.stroke()
+      g.fillStyle=weaponColor[b.kind]||weaponColor.scatter;g.fill();g.strokeStyle=INK;g.lineWidth=1.5;g.stroke()
       box(-5,-1,12,2,WHITE);g.restore()
     } else if(b.kind==='lance'){
       g.save();g.translate(b.x,b.y);g.rotate(Math.atan2(b.vy,b.vx))
       box(-13,-3,24,6,weaponColor.lance,3);g.restore()
-    } else {const size=b.kind==='frost'?12:8;oval(b.x,b.y,size,size,INK);oval(b.x,b.y,size-2,size-2,weaponColor[b.kind]||WHITE)}
+    } else {const size=b.kind==='frost'?15:8;oval(b.x,b.y,size,size,INK);oval(b.x,b.y,size-2,size-2,weaponColor[b.kind]||WHITE)}
   }
   for(const p of r.flakes) box(Math.trunc(p.x),Math.trunc(p.y),5,5,p.color)
   const storm=stormStrength(r)
@@ -618,7 +748,7 @@ function scene(r){
     shade.addColorStop(1,'rgba(9,16,31,'+(storm*.91)+')')
     box(0,0,720,760,shade)
   }
-  const count=snowDensity(Math.floor(r.scroll/10))+Math.floor(180*storm)
+  const count=r.encounter?28:snowDensity(Math.floor(r.scroll/10))+Math.floor(180*storm)
   const wind=Math.floor(r.t/3)+Math.floor(90*storm)
   for(let i=0;i<count;i++){
     const size=2+i%3+(i>=95?Math.floor(storm*2):0)
@@ -638,27 +768,41 @@ function renderSolo(){
   box(12,60,158,32,INK,5)
   label('COINS '+profile.coins,91,82,16,GOLD)
   box(234,60,252,32,INK,5)
-  if(r.weapon) label(weaponPickup[r.weapon]+'  '+Math.ceil(r.weaponTime/60)+'s',360,82,16,weaponColor[r.weapon])
+  if(r.weapon) label((r.starter==='scatter'?'SCATTER':'SNOWBALL')+' + '+(r.weapon==='lance'?'PIERCE':'FROST')+' '+Math.ceil(r.weaponTime/60)+'s',360,82,15,weaponColor[r.weapon])
   else label(starters[r.starter||'snow'].name,360,82,16,starters[r.starter||'snow'].color)
   if(r.double){box(550,60,158,32,INK,5);label('2x DAMAGE',629,82,16,MINT)}
-  if(r.stormClock>0){
+  if(r.encounter){
+    box(150,98,420,34,INK,5)
+    label('BOSS ARENA '+(r.stage+1)+' / '+stageCount+'   •   '+r.foes.length+' REMAIN',360,121,18,GOLD)
+  } else if(r.stormClock>0){
     box(218,98,284,34,INK,5)
     label(r.stormClock>stormLength?'WHITEOUT IN '+Math.ceil((r.stormClock-stormLength)/60)+'s':'WHITEOUT',360,121,18,
       r.stormClock>stormLength?GOLD:'#c8dcff')
+  }
+  if(!r.encounter&&!r.clearTicks&&!r.won){
+    box(170,660,380,34,INK,5)
+    label('STAGE '+(r.stage+1)+'/'+stageCount+'  •  BOSS AT '+stageGate(r.stage)+' m',360,682,16,GOLD)
   }
   if(r.warning||r.boost||r.shield){
     box(177,704,366,38,INK)
     label(r.warning?'THE DEVOURER HAS AWOKEN':r.boost?'RAPID FIRE  /  INVINCIBLE':'SHIELDED',360,730,19,r.warning?'pink':MINT)
   }
-  const action=!r.lives?'Retry':r.paused?'Resume':'Pause'
+  if(r.clearTicks>0&&!r.won){
+    box(65,240,590,245,'#080c1dee',10)
+    label('STAGE '+r.stage+' CLEARED!',360,310,42,MINT)
+    label('+'+r.clearBonus+' COINS   /   UP TO +2 LIFE',360,360,22,GOLD)
+    label('Next boss at '+stageGate(r.stage)+' meters',360,407,20)
+  }
+  const action=!r.lives||r.won?'Retry':r.paused?'Resume':'Pause'
   if($('pause').textContent!==action) $('pause').textContent=action
-  if(!r.lives||r.paused){
+  if(!r.lives||r.paused||r.won){
     box(0,210,720,340,'#080c1dde')
     lights(216)
-    label(r.lives?'PAUSED':'SILENT NIGHT',360,327,50)
+    label(r.won?'MOUNTAIN CONQUERED':r.lives?'PAUSED':'SILENT NIGHT',360,327,r.won?36:50)
     label(meters+' m    /    '+r.kills+' kills',360,382,22,GOLD)
+    if(r.won) label('11/11 STAGES  •  +'+r.clearBonus+' COINS',360,410,19,MINT)
     drawButton(menuRect,touchUI?'MAIN MENU':'M  /  MAIN MENU',GOLD)
-    label(touchUI?'Tap '+action:r.lives?'P to resume':'SPACE to retry',360,449,22,MINT)
+    label(touchUI?'Tap '+action:r.lives&&!r.won?'P to resume':'SPACE to retry',360,449,22,MINT)
   }
 }
 function frame(now){
@@ -666,7 +810,7 @@ function frame(now){
   debt+=Math.min(100,now-lastTime)
   lastTime=now
   while(debt>=1000/60){
-    if(run.lives&&!run.paused) stepSolo()
+    if(run.lives&&!run.paused&&!run.won) stepSolo()
     debt-=1000/60
   }
   renderSolo()

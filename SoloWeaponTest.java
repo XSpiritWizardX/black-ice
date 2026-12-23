@@ -45,7 +45,7 @@ public class SoloWeaponTest {
         assert Main.snowDensity(0)==95 && Main.snowDensity(600)>Main.snowDensity(200)
             && Main.snowDensity(1600)==Main.snowDensity(9999);
         assert g.nextStorm==10_001 && g.stormClock==0;
-        g.scroll=100_000;
+        g.campaignStage=1;g.scroll=100_000;
         g.stepWeather();
         assert g.stormClock==0 : "No warning at exactly 10,000 m";
         g.aiming=false;
@@ -75,7 +75,7 @@ public class SoloWeaponTest {
         assert g.scroll==0 && g.stormClock==0;
         System.out.println("Desktop snowfall and whiteout checks passed");
 
-        // Starter remains equipped without a power-up, while pickups override it.
+        // Temporary pickups enhance the starter without replacing its spread.
         assert new Main.Profile("Legacy",0,0,new int[g.levels.length]).starter().equals(Main.SNOW);
         g.starter=Main.SCATTER;
         g.reset(); g.aiming=false;
@@ -89,7 +89,7 @@ public class SoloWeaponTest {
         g.levels[Main.Upgrade.TRIPLE.ordinal()]=1;
         g.volleys=0;g.throwBall();assert g.balls.size()==5;
         g.balls.clear();g.weapon=Main.LANCE;g.weaponTime=600;g.throwBall();
-        assert g.balls.size()==1 && Main.LANCE.equals(g.balls.getFirst().name);
+        assert g.balls.size()==3 && g.balls.stream().allMatch(b->Main.LANCE.equals(b.name)&&b.scatter);
         g.balls.clear();g.weaponTime=1;g.aiming=true;g.cooldown=0;g.step();
         assert g.weapon==null && Main.SCATTER.equals(g.starter) && g.balls.size()==3;
         g.aiming=false;g.balls.clear();g.doubleDamage=true;
@@ -143,5 +143,38 @@ public class SoloWeaponTest {
         Main.Entity boss=new Main.Entity("mountain_devourer",360,450);boss.hp=1;
         g.damageSolo(boss,1);assert g.coins==previous+10;
         System.out.println("Desktop progression, coin collection, enemy pacing and kill rewards passed");
+        g.reset();g.mode=Main.Mode.RUN;g.aiming=false;g.scroll=99998;g.stormClock=100;g.boost=10;g.step();
+        assert g.campaignArena&&g.scroll==100000&&g.course.isEmpty()&&g.foes.size()==1&&g.stormClock==0&&g.boost==0;
+        Main.Entity elite=g.foes.getFirst();assert elite.elite&&elite.hp==140;
+        g.keys['A']=true;
+        for(int i=0;i<100;i++){g.shield=10;g.step();}
+        g.keys['A']=false;
+        assert g.arenaPlayerX==38&&g.scroll==100000&&g.course.isEmpty();
+        g.enemyBolts.clear();g.arenaPlayerX=360;g.drift=0;elite.attack=0;elite.clock=44;elite.lock=360;g.shield=0;g.step();
+        assert g.enemyBolts.size()==5;
+        g.enemyBolts.clear();g.enemyBolts.add(new Main.Entity("enemyBolt",360,305));g.lives=10;g.shield=0;g.step();
+        assert g.lives==8;
+        g.enemyBolts.clear();elite.attack=1;elite.clock=59;elite.lock=360;g.shield=0;g.step();
+        assert elite.y==305&&g.lives==5;
+        elite.attack=2;elite.clock=49;g.shield=0;g.step();assert g.lives==3;
+        g.arenaPlayerX=680;elite.clock=49;g.shield=0;g.step();assert g.lives==3;
+        elite.clock=g.arenaPeriod-1;g.step();assert elite.attack==0&&elite.clock==0;
+        var arenaGraphics=image.createGraphics();try{g.paint(arenaGraphics);}finally{arenaGraphics.dispose();}
+        int before=g.coins;g.damageSolo(elite,elite.hp);g.step();
+        assert g.campaignStage==1&&!g.campaignArena&&g.clearTicks==150&&g.coins==before+108;
+        for(int i=0;i<151;i++)g.step();assert g.scroll>100000&&!g.course.isEmpty()&&g.coins==before+108;
+        for(int stage=1;stage<11;stage++){
+            g.scroll=Main.stageGate(stage)*10-1;g.clearTicks=0;g.step();
+            assert g.campaignArena&&g.campaignStage==stage&&g.foes.size()==Main.bossCount(stage)&&g.course.isEmpty();
+            int count=g.foes.size(); before=g.coins;
+            if(count>1){g.damageSolo(g.foes.getFirst(),g.foes.getFirst().hp);g.step();assert g.campaignArena&&g.coins==before+8;}
+            for(Main.Entity f:g.foes)g.damageSolo(f,f.hp);
+            g.step();assert g.coins==before+8*count+Main.stageBonus(stage);
+        }
+        assert g.mode==Main.Mode.WON&&g.campaignStage==11&&g.scroll==350000;
+        before=g.coins;g.step();assert before==g.coins;
+        g.starter=Main.SCATTER;g.reset();g.weapon=Main.FROST;g.weaponTime=600;g.throwBall();
+        assert g.balls.size()==3&&g.balls.stream().allMatch(b->b.scatter&&Main.FROST.equals(b.name))&&g.cooldown==20;
+        System.out.println("Desktop eleven campaign arenas, attacks, rewards, victory and weapon enhancements passed");
     }
 }
